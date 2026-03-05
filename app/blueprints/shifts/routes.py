@@ -1,0 +1,69 @@
+from flask import render_template, request, redirect, url_for, flash, abort
+from flask_login import login_required, current_user
+from app.blueprints.shifts import shifts_bp
+from app.extensions import db
+from app.models.shift import ShiftTemplate, Shift
+from app.models.post import Post, ROLE_LABELS, REQUIREMENT_ROLE_LABELS
+from datetime import time
+
+
+@shifts_bp.before_request
+@login_required
+def require_admin():
+    # Shift detail page is viewable by all logged-in users
+    # Templates management is admin-only
+    if request.endpoint == 'shifts.shift_detail':
+        return  # allow all logged-in users
+    if not current_user.is_admin:
+        abort(403)
+
+
+@shifts_bp.route('/templates')
+def list_templates():
+    templates = ShiftTemplate.query.filter_by(is_active=True).join(Post).order_by(Post.name, ShiftTemplate.day_of_week, ShiftTemplate.start_hour).all()
+    posts = Post.query.filter_by(is_active=True).order_by(Post.name).all()
+    return render_template('shifts/templates.html', templates=templates, posts=posts)
+
+
+@shifts_bp.route('/templates/new', methods=['POST'])
+def new_template():
+    days = request.form.getlist('days')
+    if not days:
+        flash('יש לבחור לפחות יום אחד', 'error')
+        return redirect(url_for('shifts.list_templates'))
+
+    post_id = int(request.form['post_id'])
+    start_hour = time.fromisoformat(request.form['start_hour'])
+    end_hour = time.fromisoformat(request.form['end_hour'])
+    shift_type = request.form['shift_type']
+
+    for day in days:
+        template = ShiftTemplate(
+            post_id=post_id,
+            day_of_week=int(day),
+            start_hour=start_hour,
+            end_hour=end_hour,
+            shift_type=shift_type,
+        )
+        db.session.add(template)
+
+    db.session.commit()
+    flash(f'נוספו {len(days)} תבניות משמרת', 'success')
+    return redirect(url_for('shifts.list_templates'))
+
+
+@shifts_bp.route('/templates/<int:template_id>/delete', methods=['POST'])
+def delete_template(template_id):
+    template = ShiftTemplate.query.get_or_404(template_id)
+    template.is_active = False
+    db.session.commit()
+    flash('תבנית משמרת הוסרה', 'success')
+    return redirect(url_for('shifts.list_templates'))
+
+
+@shifts_bp.route('/<int:shift_id>')
+def shift_detail(shift_id):
+    shift = Shift.query.get_or_404(shift_id)
+    return render_template('shifts/detail.html', shift=shift,
+                           role_labels=ROLE_LABELS,
+                           requirement_role_labels=REQUIREMENT_ROLE_LABELS)

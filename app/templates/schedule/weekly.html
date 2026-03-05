@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}לוח משמרות - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>לוח משמרות שבועי</h1>
+    <div class="week-nav">
+        <a href="{{ url_for('schedule.weekly_view', week=prev_week.isoformat()) }}" class="btn">&rarr; שבוע קודם</a>
+        <span class="week-label">
+            {{ week_start.strftime('%d/%m/%Y') }} - {{ days[-1].strftime('%d/%m/%Y') }}
+        </span>
+        <a href="{{ url_for('schedule.weekly_view', week=next_week.isoformat()) }}" class="btn">שבוע הבא &larr;</a>
+    </div>
+</div>
+
+{% if current_user.is_admin %}
+<div class="schedule-actions">
+    <form method="POST" action="{{ url_for('schedule.generate') }}" class="inline-form">
+        <input type="hidden" name="week_start" value="{{ week_start.isoformat() }}">
+        <button type="submit" class="btn btn-primary">ייצר משמרות מתבניות</button>
+    </form>
+    <form method="POST" action="{{ url_for('schedule.auto_assign') }}" class="inline-form">
+        <input type="hidden" name="week_start" value="{{ week_start.isoformat() }}">
+        <button type="submit" class="btn btn-success">שבץ אוטומטית</button>
+    </form>
+    <a href="{{ url_for('schedule.weekly_view') }}" class="btn">שבוע נוכחי</a>
+    <form method="POST" action="{{ url_for('schedule.clear_week') }}" class="inline-form"
+          onsubmit="return confirm('למחוק את כל המשמרות של השבוע?')">
+        <input type="hidden" name="week_start" value="{{ week_start.isoformat() }}">
+        <button type="submit" class="btn btn-danger">נקה שבוע</button>
+    </form>
+    {% if latest_snapshot %}
+    <form method="POST" action="{{ url_for('schedule.restore') }}" class="inline-form"
+          onsubmit="return confirm('לשחזר מגיבוי מ-{{ latest_snapshot.created_at.strftime('%d/%m %H:%M') }}?')">
+        <input type="hidden" name="snapshot_id" value="{{ latest_snapshot.id }}">
+        <button type="submit" class="btn btn-warning">שחזר גיבוי</button>
+    </form>
+    {% endif %}
+</div>
+{% else %}
+<div class="schedule-actions">
+    <a href="{{ url_for('schedule.weekly_view') }}" class="btn">שבוע נוכחי</a>
+</div>
+{% endif %}
+
+<div class="schedule-legend">
+    <span class="legend-item"><span class="legend-color assigned"></span>משובץ</span>
+    <span class="legend-item"><span class="legend-color unassigned"></span>לא משובץ</span>
+    <span class="legend-item"><span class="legend-color locked"></span>נעול</span>
+    <span class="legend-item"><span class="legend-color standby"></span>כוננות</span>
+</div>
+
+<div class="schedule-table-wrapper">
+<table class="schedule-table">
+    <thead>
+        <tr>
+            <th class="post-header">עמדה</th>
+            {% for i in range(7) %}
+            <th class="day-header {{ 'today' if days[i] == today else '' }}">
+                <div class="day-name">{{ day_names[i] }}</div>
+                <div class="day-date">{{ days[i].strftime('%d/%m') }}</div>
+            </th>
+            {% endfor %}
+        </tr>
+    </thead>
+    <tbody>
+        {% for post in posts %}
+        <tr class="post-row {{ 'guard-row' if post.post_type == 'guard' else 'patrol-row' }}">
+            <td class="post-cell">
+                <div class="post-name">{{ post.name }}</div>
+                <div class="post-type">{{ 'שמירה' if post.post_type == 'guard' else 'סיור' }} ({{ post.total_soldiers_required }})</div>
+            </td>
+            {% for day in days %}
+            <td class="shift-cell">
+                {% set day_shifts = schedule_grid[post.id][day] %}
+                {% if day_shifts %}
+                    {% for shift in day_shifts %}
+                    <div class="shift-block {% if shift.shift_type == 'standby' %}standby{% elif shift.assignments | length >= shift.post.total_soldiers_required %}assigned{% elif shift.assignments %}partial{% else %}unassigned{% endif %} {% if shift.is_locked %}locked{% endif %}"
+                         data-shift-id="{{ shift.id }}">
+                        <div class="shift-time">{% if shift.shift_type == 'standby' %}כוננות {% endif %}{{ shift.start_time.strftime('%H:%M') }}-{{ shift.end_time.strftime('%H:%M') }}</div>
+                        {% for a in shift.assignments if a.soldier.is_active %}
+                        <div class="shift-soldier">{{ a.soldier.full_name }}</div>
+                        {% endfor %}
+                        {% if shift.assignments | length < shift.post.total_soldiers_required %}
+                        <div class="shift-empty">חסר שיבוץ</div>
+                        {% endif %}
+                        <a href="{{ url_for('shifts.shift_detail', shift_id=shift.id) }}" class="shift-link">פרטים</a>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="shift-block empty">-</div>
+                {% endif %}
+            </td>
+            {% endfor %}
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+
+{% if not posts %}
+<p class="empty-state">אין עמדות מוגדרות. <a href="{{ url_for('posts.new_post') }}">הוסף עמדות</a> ואז <a href="{{ url_for('shifts.list_templates') }}">הגדר תבניות</a></p>
+{% endif %}
+{% endblock %}

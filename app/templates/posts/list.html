@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}עמדות - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>ניהול עמדות</h1>
+    <a href="{{ url_for('posts.new_post') }}" class="btn btn-primary">הוסף עמדה</a>
+</div>
+
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>שם</th>
+            <th>סוג</th>
+            <th>תיאור</th>
+            <th>חיילים נדרשים</th>
+            <th>פעולות</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for post in posts %}
+        <tr>
+            <td>{{ post.name }}</td>
+            <td>{{ 'שמירה' if post.post_type == 'guard' else 'סיור' }}</td>
+            <td>{{ post.description or '-' }}</td>
+            <td>
+                {% if post.post_type == 'patrol' and post.role_requirements %}
+                    {% for req in post.role_requirements %}
+                        {{ req.count }} {{ role_labels.get(req.role, req.role) }}{% if not loop.last %}, {% endif %}
+                    {% endfor %}
+                {% else %}
+                    {{ post.soldiers_required }}
+                {% endif %}
+            </td>
+            <td>
+                <a href="{{ url_for('posts.edit_post', post_id=post.id) }}" class="btn btn-sm">ערוך</a>
+                <form method="POST" action="{{ url_for('posts.delete_post', post_id=post.id) }}" class="inline-form">
+                    <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm('למחוק את העמדה?')">הסר</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+{% if not posts %}
+<p class="empty-state">אין עמדות מוגדרות. <a href="{{ url_for('posts.new_post') }}">הוסף עמדה חדשה</a></p>
+{% endif %}
+{% endblock %}

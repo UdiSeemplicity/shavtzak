@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ 'עריכת חייל' if soldier else 'הוספת חייל' }} - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>{{ 'עריכת חייל' if soldier else 'הוספת חייל חדש' }}</h1>
+</div>
+
+<form method="POST" class="form-card">
+    <div class="form-row">
+        <div class="form-group">
+            <label for="first_name">שם פרטי</label>
+            <input type="text" id="first_name" name="first_name" required
+                   value="{{ soldier.first_name if soldier else '' }}">
+        </div>
+        <div class="form-group">
+            <label for="last_name">שם משפחה</label>
+            <input type="text" id="last_name" name="last_name" required
+                   value="{{ soldier.last_name if soldier else '' }}">
+        </div>
+    </div>
+
+    <div class="form-row">
+        <div class="form-group">
+            <label for="phone">טלפון</label>
+            <input type="text" id="phone" name="phone"
+                   value="{{ soldier.phone if soldier else '' }}">
+        </div>
+        <div class="form-group">
+            <label for="role">תפקיד</label>
+            <select id="role" name="role">
+                <option value="soldier" {{ 'selected' if not soldier or soldier.role == 'soldier' }}>חייל</option>
+                <option value="commander" {{ 'selected' if soldier and soldier.role == 'commander' }}>מפקד</option>
+                <option value="officer" {{ 'selected' if soldier and soldier.role == 'officer' }}>קצין</option>
+                <option value="driver" {{ 'selected' if soldier and soldier.role == 'driver' }}>נהג</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label for="notes">הערות</label>
+        <textarea id="notes" name="notes" rows="3">{{ soldier.notes if soldier else '' }}</textarea>
+    </div>
+
+    <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{{ 'עדכן' if soldier else 'הוסף' }}</button>
+        <a href="{{ url_for('soldiers.list_soldiers') }}" class="btn">ביטול</a>
+    </div>
+</form>
+{% endblock %}

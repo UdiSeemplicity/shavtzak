@@ -1,0 +1,108 @@
+from flask import render_template, request, redirect, url_for, flash, abort
+from flask_login import login_required, current_user
+from app.blueprints.posts import posts_bp
+from app.extensions import db
+from app.models.post import Post, PostRoleRequirement, ROLE_LABELS, REQUIREMENT_ROLE_LABELS
+from app.models.shift import Shift, ShiftTemplate
+from app.models.assignment import ShiftAssignment
+
+ROLE_KEYS = ('driver', 'commander_officer', 'soldier')
+
+
+@posts_bp.before_request
+@login_required
+def require_admin():
+    if not current_user.is_admin:
+        abort(403)
+
+
+def _save_role_requirements(post):
+    """Create/update role requirements for a patrol post from form data."""
+    # Clear existing
+    PostRoleRequirement.query.filter_by(post_id=post.id).delete()
+
+    total = 0
+    for role_key in ROLE_KEYS:
+        count = int(request.form.get(f'req_{role_key}', 0))
+        if count > 0:
+            db.session.add(PostRoleRequirement(
+                post_id=post.id, role=role_key, count=count
+            ))
+        total += count
+    post.soldiers_required = total if total > 0 else 1
+
+
+@posts_bp.route('/')
+def list_posts():
+    posts = Post.query.filter_by(is_active=True).order_by(Post.name).all()
+    return render_template('posts/list.html', posts=posts, role_labels=REQUIREMENT_ROLE_LABELS)
+
+
+@posts_bp.route('/new', methods=['GET', 'POST'])
+def new_post():
+    if request.method == 'POST':
+        post_type = request.form['post_type']
+        post = Post(
+            name=request.form['name'],
+            post_type=post_type,
+            description=request.form.get('description', ''),
+            soldiers_required=int(request.form.get('soldiers_required', 1)),
+        )
+        db.session.add(post)
+        db.session.flush()  # get post.id before adding requirements
+
+        if post_type == 'patrol':
+            _save_role_requirements(post)
+
+        db.session.commit()
+        flash('העמדה נוספה בהצלחה', 'success')
+        return redirect(url_for('posts.list_posts'))
+    return render_template('posts/form.html', post=None, role_req_map={})
+
+
+@posts_bp.route('/<int:post_id>/edit', methods=['GET', 'POST'])
+def edit_post(post_id):
+    post = Post.query.get_or_404(post_id)
+    if request.method == 'POST':
+        post.name = request.form['name']
+        post.post_type = request.form['post_type']
+        post.description = request.form.get('description', '')
+
+        if post.post_type == 'patrol':
+            _save_role_requirements(post)
+        else:
+            post.soldiers_required = int(request.form.get('soldiers_required', 1))
+            # Clear role requirements if switching from patrol to guard
+            PostRoleRequirement.query.filter_by(post_id=post.id).delete()
+
+        db.session.commit()
+        flash('העמדה עודכנה', 'success')
+        return redirect(url_for('posts.list_posts'))
+
+    role_req_map = {r.role: r.count for r in post.role_requirements}
+    return render_template('posts/form.html', post=post, role_req_map=role_req_map)
+
+
+@posts_bp.route('/<int:post_id>/delete', methods=['POST'])
+def delete_post(post_id):
+    post = Post.query.get_or_404(post_id)
+    post.is_active = False
+
+    # Remove all assignments for shifts belonging to this post
+    assignments = ShiftAssignment.query.join(Shift).filter(
+        Shift.post_id == post_id,
+    ).all()
+    for assignment in assignments:
+        db.session.delete(assignment)
+
+    # Remove all shifts for this post
+    shifts = Shift.query.filter_by(post_id=post_id).all()
+    for shift in shifts:
+        db.session.delete(shift)
+
+    # Deactivate all templates for this post
+    ShiftTemplate.query.filter_by(post_id=post_id).update({'is_active': False})
+
+    db.session.commit()
+    flash(f'העמדה הוסרה, {len(shifts)} משמרות ו-{len(assignments)} שיבוצים בוטלו', 'success')
+    return redirect(url_for('posts.list_posts'))

@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}תבניות משמרות - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>תבניות משמרות</h1>
+</div>
+
+<p class="subtitle">תבניות מגדירות את המשמרות החוזרות מדי שבוע. בעזרתן ניתן לייצר לוח משמרות שבועי בלחיצה.</p>
+
+{% if templates %}
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>עמדה</th>
+            <th>סוג</th>
+            <th>יום</th>
+            <th>שעת התחלה</th>
+            <th>שעת סיום</th>
+            <th>פעולות</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% set day_names = {0: 'שני', 1: 'שלישי', 2: 'רביעי', 3: 'חמישי', 4: 'שישי', 5: 'שבת', 6: 'ראשון'} %}
+        {% for t in templates %}
+        <tr>
+            <td>{{ t.post.name }}</td>
+            <td>{{ 'שמירה' if t.shift_type == 'guard' else 'סיור' }}</td>
+            <td>{{ day_names[t.day_of_week] }}</td>
+            <td>{{ t.start_hour.strftime('%H:%M') }}</td>
+            <td>{{ t.end_hour.strftime('%H:%M') }}</td>
+            <td>
+                <form method="POST" action="{{ url_for('shifts.delete_template', template_id=t.id) }}" class="inline-form">
+                    <button type="submit" class="btn btn-sm btn-danger">הסר</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="empty-state">אין תבניות מוגדרות</p>
+{% endif %}
+
+<h3>הוסף תבנית</h3>
+<form method="POST" action="{{ url_for('shifts.new_template') }}" class="form-card">
+    <div class="form-row">
+        <div class="form-group">
+            <label for="post_id">עמדה</label>
+            <select id="post_id" name="post_id" required>
+                {% for post in posts %}
+                <option value="{{ post.id }}">{{ post.name }} ({{ 'שמירה' if post.post_type == 'guard' else 'סיור' }})</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="shift_type">סוג משמרת</label>
+            <select id="shift_type" name="shift_type" required>
+                <option value="guard">שמירה</option>
+                <option value="patrol">סיור</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="form-row">
+        <div class="form-group">
+            <label>ימים</label>
+            <div class="checkbox-group">
+                <label class="checkbox-label"><input type="checkbox" name="days" value="6"> ראשון</label>
+                <label class="checkbox-label"><input type="checkbox" name="days" value="0"> שני</label>
+                <label class="checkbox-label"><input type="checkbox" name="days" value="1"> שלישי</label>
+                <label class="checkbox-label"><input type="checkbox" name="days" value="2"> רביעי</label>
+                <label class="checkbox-label"><input type="checkbox" name="days" value="3"> חמישי</label>
+                <label class="checkbox-label"><input type="checkbox" name="days" value="4"> שישי</label>
+                <label class="checkbox-label"><input type="checkbox" name="days" value="5"> שבת</label>
+            </div>
+            <a href="#" class="select-all-days">בחר הכל</a>
+        </div>
+    </div>
+
+    <div class="form-row">
+        <div class="form-group">
+            <label for="start_hour">שעת התחלה</label>
+            <input type="time" id="start_hour" name="start_hour" required>
+        </div>
+        <div class="form-group">
+            <label for="end_hour">שעת סיום</label>
+            <input type="time" id="end_hour" name="end_hour" required>
+        </div>
+    </div>
+
+    <button type="submit" class="btn btn-primary">הוסף תבנית</button>
+</form>
+
+{% if not posts %}
+<p class="alert alert-warning">יש להוסיף עמדות לפני הגדרת תבניות. <a href="{{ url_for('posts.new_post') }}">הוסף עמדה</a></p>
+{% endif %}
+{% endblock %}

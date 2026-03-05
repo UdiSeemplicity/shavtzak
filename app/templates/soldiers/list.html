@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}חיילים - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>ניהול חיילים</h1>
+    <a href="{{ url_for('soldiers.new_soldier') }}" class="btn btn-primary">הוסף חייל</a>
+</div>
+
+<div class="search-bar">
+    <input type="text" id="soldier-search" placeholder="חיפוש לפי שם..." oninput="filterTable(this.value)">
+</div>
+
+<table class="data-table" id="soldiers-table">
+    <thead>
+        <tr>
+            <th>שם</th>
+            <th>תפקיד</th>
+            <th>טלפון</th>
+            <th>זמינות</th>
+            <th>פעולות</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for soldier in soldiers %}
+        <tr>
+            <td><a href="{{ url_for('soldiers.detail', soldier_id=soldier.id) }}">{{ soldier.full_name }}</a></td>
+            <td>
+                {% if soldier.role == 'commander' %}מפקד
+                {% elif soldier.role == 'officer' %}קצין
+                {% elif soldier.role == 'driver' %}נהג
+                {% else %}חייל{% endif %}
+            </td>
+            <td>{{ soldier.phone or '-' }}</td>
+            <td>
+                <button class="btn-toggle {% if soldier.is_available %}active{% endif %}"
+                        onclick="toggleAvailability({{ soldier.id }}, this)">
+                    {{ 'זמין' if soldier.is_available else 'לא זמין' }}
+                </button>
+            </td>
+            <td>
+                <a href="{{ url_for('soldiers.edit_soldier', soldier_id=soldier.id) }}" class="btn btn-sm">ערוך</a>
+                <form method="POST" action="{{ url_for('soldiers.delete_soldier', soldier_id=soldier.id) }}" class="inline-form">
+                    <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm('למחוק את החייל?')">הסר</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+{% if not soldiers %}
+<p class="empty-state">אין חיילים רשומים. <a href="{{ url_for('soldiers.new_soldier') }}">הוסף חייל חדש</a></p>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function filterTable(query) {
+    const rows = document.querySelectorAll('#soldiers-table tbody tr');
+    query = query.toLowerCase();
+    rows.forEach(row => {
+        const name = row.cells[0].textContent.toLowerCase();
+        row.style.display = name.includes(query) ? '' : 'none';
+    });
+}
+</script>
+{% endblock %}

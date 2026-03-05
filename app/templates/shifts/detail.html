@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}פרטי משמרת - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>{{ shift.post.name }} - {{ shift.date.strftime('%d/%m/%Y') }}</h1>
+</div>
+
+<div class="detail-card">
+    <div class="detail-grid">
+        <div class="detail-item">
+            <span class="detail-label">סוג</span>
+            <span class="detail-value">{{ 'שמירה' if shift.shift_type == 'guard' else ('כוננות' if shift.shift_type == 'standby' else 'סיור') }}</span>
+        </div>
+        <div class="detail-item">
+            <span class="detail-label">שעות</span>
+            <span class="detail-value">{{ shift.start_time.strftime('%H:%M') }} - {{ shift.end_time.strftime('%H:%M') }}</span>
+        </div>
+        <div class="detail-item">
+            <span class="detail-label">נעול</span>
+            <span class="detail-value">
+                {% if current_user.is_admin %}
+                <button class="btn-toggle {% if shift.is_locked %}active{% endif %}"
+                        onclick="toggleLock({{ shift.id }}, this)">
+                    {{ 'נעול' if shift.is_locked else 'פתוח' }}
+                </button>
+                {% else %}
+                {{ 'נעול' if shift.is_locked else 'פתוח' }}
+                {% endif %}
+            </span>
+        </div>
+    </div>
+</div>
+
+{% if shift.shift_type == 'standby' and shift.source_shift %}
+<div class="detail-card">
+    <strong>כיתת כוננות</strong> —
+    חיילים משובצים מ<a href="{{ url_for('shifts.shift_detail', shift_id=shift.source_shift.id) }}">משמרת סיור {{ shift.source_shift.start_time.strftime('%H:%M') }}-{{ shift.source_shift.end_time.strftime('%H:%M') }}</a>
+    {% if current_user.is_admin %}
+    <button class="btn btn-sm" onclick="syncStandby({{ shift.id }})">סנכרן מסיור</button>
+    {% endif %}
+</div>
+{% endif %}
+
+{% if shift.shift_type == 'patrol' and shift.post.role_requirements %}
+<div class="detail-card">
+    <strong>דרישות תפקידים:</strong>
+    {% for req in shift.post.role_requirements %}
+        <span class="role-badge">{{ req.count }}x {{ requirement_role_labels.get(req.role, req.role) }}</span>
+    {% endfor %}
+</div>
+{% endif %}
+
+<h2>חיילים משובצים</h2>
+{% if shift.assignments %}
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>חייל</th>
+            <th>תפקיד</th>
+            <th>שיבוץ</th>
+            {% if current_user.is_admin %}<th>פעולות</th>{% endif %}
+        </tr>
+    </thead>
+    <tbody>
+        {% for a in shift.assignments %}
+        <tr>
+            <td><a href="{{ url_for('soldiers.detail', soldier_id=a.soldier.id) }}">{{ a.soldier.full_name }}</a></td>
+            <td>{{ role_labels.get(a.soldier.role, a.soldier.role) }}</td>
+            <td>{{ 'אוטומטי' if a.assigned_by == 'auto' else 'ידני' }}</td>
+            {% if current_user.is_admin %}
+            <td>
+                <button class="btn btn-sm btn-danger" onclick="removeAssignment({{ a.id }})">הסר</button>
+            </td>
+            {% endif %}
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="empty-state">אין חיילים משובצים</p>
+{% endif %}
+
+{% if current_user.is_admin %}
+<h3>הוסף חייל</h3>
+<div id="needed-roles-info"></div>
+<div class="assign-section">
+    <select id="soldier-select">
+        <option value="">בחר חייל...</option>
+    </select>
+    <button class="btn btn-primary" onclick="assignSoldier({{ shift.id }})">שבץ</button>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if current_user.is_admin %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    loadAvailableSoldiers({{ shift.id }});
+});
+
+async function loadAvailableSoldiers(shiftId) {
+    const resp = await fetch('/api/shifts/' + shiftId + '/available-soldiers');
+    const data = await resp.json();
+    const select = document.getElementById('soldier-select');
+
+    // Show needed roles info
+    if (data.needed_roles && data.needed_roles.length > 0) {
+        const info = document.getElementById('needed-roles-info');
+        const labels = data.needed_roles.map(r => r.label);
+        info.innerHTML = '<p class="alert alert-warning">תפקידים חסרים: ' + labels.join(', ') + '</p>';
+    }
+
+    data.soldiers.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.textContent = s.full_name + ' (' + s.role_label + ')';
+        select.appendChild(opt);
+    });
+}
+
+async function assignSoldier(shiftId) {
+    const select = document.getElementById('soldier-select');
+    const soldierId = select.value;
+    if (!soldierId) return;
+
+    await fetch('/api/assignments', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({shift_id: shiftId, soldier_id: parseInt(soldierId)})
+    });
+    location.reload();
+}
+
+async function syncStandby(shiftId) {
+    if (!confirm('לסנכרן חיילים ממשמרת הסיור?')) return;
+    await fetch('/api/shifts/' + shiftId + '/sync-standby', {method: 'POST'});
+    location.reload();
+}
+
+async function removeAssignment(assignmentId) {
+    if (!confirm('להסיר את השיבוץ?')) return;
+    await fetch('/api/assignments/' + assignmentId, {method: 'DELETE'});
+    location.reload();
+}
+</script>
+{% endif %}
+{% endblock %}

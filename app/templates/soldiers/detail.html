@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}{{ soldier.full_name }} - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>{{ soldier.full_name }}</h1>
+    <a href="{{ url_for('soldiers.edit_soldier', soldier_id=soldier.id) }}" class="btn btn-primary">ערוך</a>
+</div>
+
+<div class="detail-card">
+    <div class="detail-grid">
+        <div class="detail-item">
+            <span class="detail-label">תפקיד</span>
+            <span class="detail-value">
+                {% if soldier.role == 'commander' %}מפקד
+                {% elif soldier.role == 'officer' %}קצין
+                {% elif soldier.role == 'driver' %}נהג
+                {% else %}חייל{% endif %}
+            </span>
+        </div>
+        <div class="detail-item">
+            <span class="detail-label">טלפון</span>
+            <span class="detail-value">{{ soldier.phone or '-' }}</span>
+        </div>
+        <div class="detail-item">
+            <span class="detail-label">זמינות</span>
+            <span class="detail-value">
+                <button class="btn-toggle {% if soldier.is_available %}active{% endif %}"
+                        onclick="toggleAvailability({{ soldier.id }}, this)">
+                    {{ 'זמין' if soldier.is_available else 'לא זמין' }}
+                </button>
+            </span>
+        </div>
+    </div>
+    {% if soldier.notes %}
+    <div class="detail-notes">
+        <span class="detail-label">הערות</span>
+        <p>{{ soldier.notes }}</p>
+    </div>
+    {% endif %}
+</div>
+
+<h2>אילוצים וזמינות</h2>
+
+{% if soldier.constraints %}
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>סוג</th>
+            <th>מ-</th>
+            <th>עד</th>
+            <th>סיבה</th>
+            <th>חוזר</th>
+            <th>פעולות</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for c in soldier.constraints %}
+        <tr>
+            <td>
+                {% if c.constraint_type == 'unavailable' %}לא זמין
+                {% elif c.constraint_type == 'preference_no' %}מעדיף לא
+                {% else %}מעדיף כן{% endif %}
+            </td>
+            <td>{{ c.start_time.strftime('%d/%m/%Y %H:%M') }}</td>
+            <td>{{ c.end_time.strftime('%d/%m/%Y %H:%M') }}</td>
+            <td>{{ c.reason or '-' }}</td>
+            <td>{{ 'כן' if c.is_recurring else 'לא' }}</td>
+            <td>
+                <form method="POST" action="{{ url_for('soldiers.delete_constraint', soldier_id=soldier.id, constraint_id=c.id) }}" class="inline-form">
+                    <button type="submit" class="btn btn-sm btn-danger">הסר</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="empty-state">אין אילוצים מוגדרים</p>
+{% endif %}
+
+<h3>הוסף אילוץ</h3>
+<form method="POST" action="{{ url_for('soldiers.add_constraint', soldier_id=soldier.id) }}" class="form-card">
+    <div class="form-row">
+        <div class="form-group">
+            <label for="constraint_type">סוג</label>
+            <select id="constraint_type" name="constraint_type" required>
+                <option value="unavailable">לא זמין</option>
+                <option value="preference_no">מעדיף לא</option>
+                <option value="preference_yes">מעדיף כן</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="reason">סיבה</label>
+            <input type="text" id="reason" name="reason">
+        </div>
+    </div>
+    <div class="form-row">
+        <div class="form-group">
+            <label for="start_time">מ-</label>
+            <input type="datetime-local" id="start_time" name="start_time" required>
+        </div>
+        <div class="form-group">
+            <label for="end_time">עד</label>
+            <input type="datetime-local" id="end_time" name="end_time" required>
+        </div>
+    </div>
+    <div class="form-row">
+        <div class="form-group">
+            <label>
+                <input type="checkbox" name="is_recurring" id="is_recurring"> אילוץ חוזר שבועי
+            </label>
+        </div>
+        <div class="form-group" id="day-of-week-group" style="display:none">
+            <label for="day_of_week">יום בשבוע</label>
+            <select id="day_of_week" name="day_of_week">
+                <option value="6">ראשון</option>
+                <option value="0">שני</option>
+                <option value="1">שלישי</option>
+                <option value="2">רביעי</option>
+                <option value="3">חמישי</option>
+                <option value="4">שישי</option>
+                <option value="5">שבת</option>
+            </select>
+        </div>
+    </div>
+    <button type="submit" class="btn btn-primary">הוסף אילוץ</button>
+</form>
+
+<h2>היסטוריית משמרות</h2>
+{% set recent_assignments = soldier.assignments | selectattr('status', 'equalto', 'assigned') | list %}
+{% if recent_assignments %}
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>תאריך</th>
+            <th>עמדה</th>
+            <th>סוג</th>
+            <th>שעות</th>
+            <th>שיבוץ</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for a in recent_assignments | sort(attribute='shift.start_time', reverse=True) %}
+        <tr>
+            <td>{{ a.shift.date.strftime('%d/%m/%Y') }}</td>
+            <td>{{ a.shift.post.name }}</td>
+            <td>{{ 'שמירה' if a.shift.shift_type == 'guard' else 'סיור' }}</td>
+            <td>{{ a.shift.start_time.strftime('%H:%M') }} - {{ a.shift.end_time.strftime('%H:%M') }}</td>
+            <td>{{ 'אוטומטי' if a.assigned_by == 'auto' else 'ידני' }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="empty-state">אין משמרות בהיסטוריה</p>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.getElementById('is_recurring').addEventListener('change', function() {
+    document.getElementById('day-of-week-group').style.display = this.checked ? '' : 'none';
+});
+</script>
+{% endblock %}

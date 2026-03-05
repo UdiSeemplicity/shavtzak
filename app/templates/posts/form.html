@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}{{ 'עריכת עמדה' if post else 'הוספת עמדה' }} - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>{{ 'עריכת עמדה' if post else 'הוספת עמדה חדשה' }}</h1>
+</div>
+
+<form method="POST" class="form-card">
+    <div class="form-group">
+        <label for="name">שם העמדה</label>
+        <input type="text" id="name" name="name" required
+               value="{{ post.name if post else '' }}"
+               placeholder="לדוגמה: שער ראשי, סיור צפון">
+    </div>
+
+    <div class="form-row">
+        <div class="form-group">
+            <label for="post_type">סוג</label>
+            <select id="post_type" name="post_type" required onchange="toggleRoleFields()">
+                <option value="guard" {{ 'selected' if not post or post.post_type == 'guard' }}>שמירה</option>
+                <option value="patrol" {{ 'selected' if post and post.post_type == 'patrol' }}>סיור</option>
+            </select>
+        </div>
+    </div>
+
+    <!-- Guard: simple count -->
+    <div id="guard-fields" class="form-group">
+        <label for="soldiers_required">חיילים נדרשים</label>
+        <input type="number" id="soldiers_required" name="soldiers_required" min="1"
+               value="{{ post.soldiers_required if post else 1 }}">
+    </div>
+
+    <!-- Patrol: per-role requirements -->
+    <div id="patrol-fields" style="display:none;">
+        <h3>דרישות לפי תפקיד</h3>
+        <div class="form-row">
+            <div class="form-group">
+                <label for="req_driver">נהגים</label>
+                <input type="number" id="req_driver" name="req_driver" min="0"
+                       value="{{ role_req_map.get('driver', 0) }}">
+            </div>
+            <div class="form-group">
+                <label for="req_commander_officer">מפקדים/קצינים</label>
+                <input type="number" id="req_commander_officer" name="req_commander_officer" min="0"
+                       value="{{ role_req_map.get('commander_officer', 0) }}">
+            </div>
+            <div class="form-group">
+                <label for="req_soldier">חיילים</label>
+                <input type="number" id="req_soldier" name="req_soldier" min="0"
+                       value="{{ role_req_map.get('soldier', 0) }}">
+            </div>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label for="description">תיאור</label>
+        <textarea id="description" name="description" rows="3">{{ post.description if post else '' }}</textarea>
+    </div>
+
+    <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{{ 'עדכן' if post else 'הוסף' }}</button>
+        <a href="{{ url_for('posts.list_posts') }}" class="btn">ביטול</a>
+    </div>
+</form>
+
+<script>
+function toggleRoleFields() {
+    const type = document.getElementById('post_type').value;
+    document.getElementById('guard-fields').style.display = type === 'guard' ? '' : 'none';
+    document.getElementById('patrol-fields').style.display = type === 'patrol' ? '' : 'none';
+}
+document.addEventListener('DOMContentLoaded', toggleRoleFields);
+</script>
+{% endblock %}
