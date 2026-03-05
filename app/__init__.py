@@ -75,4 +75,8 @@ def create_app(config_name='development'):
         db.session.commit()
         click.echo(f'Viewer user "{username}" created.')
 
+    # Data export/import commands
+    from data_sync import register_commands
+    register_commands(app)
+
     return app
