@@ -2103,3 +2103,378 @@ h3 {
     align-items: center;
     flex-shrink: 0;
 }
+
+/* ===== Summary Page ===== */
+.summary-page {
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+.summary-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1.5rem;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
+.summary-header .week-nav {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.summary-header .week-nav h2 {
+    font-size: 1.3rem;
+    white-space: nowrap;
+}
+
+.summary-section {
+    background: white;
+    border-radius: 12px;
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+}
+
+.summary-section h3 {
+    font-size: 1.1rem;
+    margin-bottom: 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 2px solid #e8ecf1;
+    color: #1a365d;
+}
+
+/* Recommendations */
+.recommendations-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.recommendation {
+    padding: 0.8rem 1rem;
+    border-radius: 8px;
+    font-size: 0.95rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.rec-icon {
+    font-size: 1.1rem;
+    flex-shrink: 0;
+}
+
+.rec-error {
+    background: #fee2e2;
+    color: #991b1b;
+    border-right: 4px solid #ef4444;
+}
+
+.rec-warning {
+    background: #fef3c7;
+    color: #92400e;
+    border-right: 4px solid #f59e0b;
+}
+
+.rec-success {
+    background: #d1fae5;
+    color: #065f46;
+    border-right: 4px solid #10b981;
+}
+
+.rec-info {
+    background: #dbeafe;
+    color: #1e40af;
+    border-right: 4px solid #3b82f6;
+}
+
+/* Summary Cards */
+.summary-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 1rem;
+}
+
+.summary-card {
+    background: #f8fafc;
+    border-radius: 10px;
+    padding: 1.2rem;
+    text-align: center;
+    border: 1px solid #e2e8f0;
+}
+
+.summary-card.card-small {
+    padding: 0.8rem;
+}
+
+.card-value {
+    font-size: 2rem;
+    font-weight: 700;
+    color: #1a365d;
+}
+
+.card-small .card-value {
+    font-size: 1.5rem;
+}
+
+.card-label {
+    font-size: 0.9rem;
+    color: #64748b;
+    margin-top: 0.2rem;
+}
+
+.card-detail {
+    font-size: 0.8rem;
+    color: #94a3b8;
+    margin-top: 0.4rem;
+}
+
+.card-success {
+    background: #d1fae5;
+    border-color: #10b981;
+}
+
+.card-success .card-value {
+    color: #065f46;
+}
+
+.card-error {
+    background: #fee2e2;
+    border-color: #ef4444;
+}
+
+.card-error .card-value {
+    color: #991b1b;
+}
+
+/* Daily Coverage */
+.coverage-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 0.6rem;
+}
+
+.coverage-day {
+    background: #f8fafc;
+    border-radius: 8px;
+    padding: 0.8rem 0.5rem;
+    text-align: center;
+    border: 1px solid #e2e8f0;
+}
+
+.coverage-day.cov-full {
+    border-color: #10b981;
+}
+
+.coverage-day.cov-partial {
+    border-color: #f59e0b;
+}
+
+.cov-day-name {
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: #334155;
+}
+
+.cov-date {
+    font-size: 0.8rem;
+    color: #94a3b8;
+    margin-bottom: 0.4rem;
+}
+
+.cov-bar-container {
+    height: 6px;
+    background: #e2e8f0;
+    border-radius: 3px;
+    margin: 0.4rem 0;
+    overflow: hidden;
+}
+
+.cov-bar {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.3s;
+}
+
+.cov-full .cov-bar {
+    background: #10b981;
+}
+
+.cov-partial .cov-bar {
+    background: #f59e0b;
+}
+
+.cov-count {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #475569;
+}
+
+/* Stats Bar */
+.stats-bar {
+    display: flex;
+    gap: 1.5rem;
+    margin-bottom: 0.8rem;
+    font-size: 0.9rem;
+    color: #64748b;
+}
+
+/* Summary Table */
+.table-responsive {
+    overflow-x: auto;
+}
+
+.summary-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.summary-table th {
+    background: #f1f5f9;
+    padding: 0.7rem 0.8rem;
+    text-align: right;
+    font-weight: 600;
+    color: #475569;
+    border-bottom: 2px solid #e2e8f0;
+    white-space: nowrap;
+}
+
+.summary-table td {
+    padding: 0.6rem 0.8rem;
+    border-bottom: 1px solid #f1f5f9;
+    vertical-align: middle;
+}
+
+.summary-table tbody tr:hover {
+    background: #f8fafc;
+}
+
+.summary-table .row-warning {
+    background: #fffbeb;
+}
+
+/* Shift count bar */
+.shift-count-bar {
+    position: relative;
+    background: #e2e8f0;
+    border-radius: 4px;
+    height: 22px;
+    min-width: 80px;
+}
+
+.shift-count-fill {
+    position: absolute;
+    top: 0;
+    right: 0;
+    height: 100%;
+    background: #3b82f6;
+    border-radius: 4px;
+    opacity: 0.25;
+}
+
+.shift-count-bar span {
+    position: relative;
+    z-index: 1;
+    padding: 0 0.5rem;
+    font-weight: 600;
+    font-size: 0.85rem;
+    line-height: 22px;
+}
+
+/* Post breakdown */
+.post-breakdown {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.post-tag {
+    background: #e8ecf1;
+    padding: 0.15rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+/* Concentration badge */
+.conc-badge {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.conc-low {
+    background: #d1fae5;
+    color: #065f46;
+}
+
+.conc-mid {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.conc-high {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+/* Rest badge */
+.rest-badge {
+    background: #fee2e2;
+    color: #991b1b;
+    padding: 0.15rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.missing-role {
+    color: #dc2626;
+    font-weight: 600;
+}
+
+/* Mobile */
+@media (max-width: 768px) {
+    .summary-header {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .summary-header .week-nav {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+
+    .summary-header .week-nav h2 {
+        font-size: 1.1rem;
+        width: 100%;
+        text-align: center;
+    }
+
+    .summary-cards {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .coverage-grid {
+        grid-template-columns: repeat(4, 1fr);
+    }
+
+    .summary-table {
+        font-size: 0.8rem;
+    }
+
+    .summary-table th,
+    .summary-table td {
+        padding: 0.4rem 0.5rem;
+    }
+
+    .summary-section {
+        padding: 1rem;
+    }
+}

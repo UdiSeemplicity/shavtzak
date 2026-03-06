@@ -145,6 +145,14 @@ function hideTimeModal() {
     document.getElementById('time-modal').style.display = 'none';
 }
 
+function showAssignModal() {
+    document.getElementById('assign-modal').style.display = 'flex';
+}
+
+function hideAssignModal() {
+    document.getElementById('assign-modal').style.display = 'none';
+}
+
 async function bulkChangeTimes() {
     const ids = getSelectedIds();
     const startTime = document.getElementById('bulk-start-time').value;

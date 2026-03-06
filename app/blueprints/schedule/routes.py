@@ -5,11 +5,12 @@ from app.blueprints.schedule import schedule_bp
 from app.extensions import db
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
-from app.models.post import Post
+from app.models.post import Post, PostRoleRequirement
+from app.models.soldier import Soldier
 from app.models.snapshot import WeekSnapshot
 from app.services.schedule_generator import generate_week_shifts
-from app.services.assignment_engine import assign_week
-from datetime import date, datetime, timedelta
+from app.services.assignment_engine import assign_week, MINIMUM_REST_HOURS
+from datetime import date, datetime, time, timedelta
 from collections import defaultdict
 
 
@@ -93,10 +94,24 @@ def auto_assign():
     week_param = request.form.get('week_start')
     week_start = date.fromisoformat(week_param)
 
+    # Optional filters
+    date_from_str = request.form.get('date_from')
+    date_to_str = request.form.get('date_to')
+    time_from_str = request.form.get('time_from')
+    time_to_str = request.form.get('time_to')
+    post_ids = request.form.getlist('post_ids', type=int)
+
+    date_from = date.fromisoformat(date_from_str) if date_from_str else None
+    date_to = date.fromisoformat(date_to_str) if date_to_str else None
+    time_from = time.fromisoformat(time_from_str) if time_from_str else None
+    time_to = time.fromisoformat(time_to_str) if time_to_str else None
+    post_ids = post_ids or None
+
     # Auto-backup before assigning
     WeekSnapshot.save_snapshot(week_start, 'auto_assign')
 
-    result = assign_week(week_start)
+    result = assign_week(week_start, date_from=date_from, date_to=date_to,
+                         post_ids=post_ids, time_from=time_from, time_to=time_to)
     flash(f'שובצו {result.assigned_count} משמרות, {result.unassigned_count} לא שובצו (גיבוי נשמר)', 'success')
     return redirect(url_for('schedule.weekly_view', week=week_start.isoformat()))
 
@@ -148,3 +163,249 @@ def restore():
     count = WeekSnapshot.restore_snapshot(snapshot_id)
     flash(f'שוחזרו {count} משמרות מגיבוי', 'success')
     return redirect(url_for('schedule.weekly_view', week=snapshot.week_start.isoformat()))
+
+
+@schedule_bp.route('/summary')
+@admin_required
+def weekly_summary():
+    """Weekly assignment summary — admin only."""
+    week_param = request.args.get('week')
+    if week_param:
+        week_start = date.fromisoformat(week_param)
+    else:
+        week_start = get_week_start(date.today())
+
+    week_end = week_start + timedelta(days=7)
+    prev_week = week_start - timedelta(days=7)
+    next_week = week_start + timedelta(days=7)
+
+    days = [week_start + timedelta(days=i) for i in range(7)]
+    day_names_map = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']
+
+    # --- All shifts ---
+    shifts = Shift.query.filter(
+        Shift.date >= week_start, Shift.date < week_end
+    ).order_by(Shift.start_time).all()
+
+    total_shifts = len(shifts)
+    by_type = {}
+    for s in shifts:
+        by_type[s.shift_type] = by_type.get(s.shift_type, 0) + 1
+    total_assignments = ShiftAssignment.query.join(Shift).filter(
+        Shift.date >= week_start, Shift.date < week_end,
+        ShiftAssignment.status == 'assigned',
+    ).count()
+
+    # --- Under-staffed ---
+    under_staffed = []
+    for s in shifts:
+        asg_count = ShiftAssignment.query.filter_by(shift_id=s.id, status='assigned').count()
+        if s.shift_type == 'patrol' and s.post.role_requirements:
+            needed = sum(r.count for r in PostRoleRequirement.query.filter_by(post_id=s.post_id).all())
+        else:
+            needed = s.post.soldiers_required
+        if asg_count < needed:
+            under_staffed.append({
+                'post': s.post.name,
+                'date': s.date,
+                'time': f"{s.start_time.strftime('%H:%M')}-{s.end_time.strftime('%H:%M')}",
+                'type': s.shift_type,
+                'assigned': asg_count,
+                'needed': needed,
+            })
+
+    # --- Daily coverage ---
+    daily_coverage = []
+    for i in range(7):
+        d = week_start + timedelta(days=i)
+        day_shifts = [s for s in shifts if s.date == d and s.shift_type != 'standby']
+        total_slots = 0
+        filled_slots = 0
+        for s in day_shifts:
+            if s.shift_type == 'patrol' and s.post.role_requirements:
+                need = sum(r.count for r in PostRoleRequirement.query.filter_by(post_id=s.post_id).all())
+            else:
+                need = s.post.soldiers_required
+            asg = ShiftAssignment.query.filter_by(shift_id=s.id, status='assigned').count()
+            total_slots += need
+            filled_slots += min(asg, need)
+        daily_coverage.append({
+            'day_name': day_names_map[i],
+            'date': d,
+            'filled': filled_slots,
+            'total': total_slots,
+            'full': filled_slots == total_slots,
+        })
+
+    # --- Workload per soldier ---
+    all_soldiers = Soldier.query.filter_by(is_active=True).all()
+    available = [s for s in all_soldiers if s.is_available and not s.is_at_home]
+    at_home = [s for s in all_soldiers if s.is_at_home]
+    unavail_soldiers = [s for s in all_soldiers if not s.is_available and not s.is_at_home]
+
+    soldier_stats = []
+    shift_counts_excl_sambatz = []
+    for sol in sorted(available, key=lambda x: x.role):
+        assgn = ShiftAssignment.query.join(Shift).filter(
+            ShiftAssignment.soldier_id == sol.id,
+            ShiftAssignment.status == 'assigned',
+            Shift.date >= week_start, Shift.date < week_end,
+            Shift.shift_type != 'standby',
+        ).all()
+        count = len(assgn)
+        posts = {}
+        for a in assgn:
+            pname = a.shift.post.name
+            posts[pname] = posts.get(pname, 0) + 1
+        max_post_count = max(posts.values()) if posts else 0
+        concentration = round(max_post_count / max(count, 1) * 100)
+
+        soldier_stats.append({
+            'name': f"{sol.first_name} {sol.last_name}",
+            'role': sol.role,
+            'shift_count': count,
+            'posts': posts,
+            'concentration': concentration,
+        })
+        if sol.role != 'sambatz':
+            shift_counts_excl_sambatz.append(count)
+
+    avg_shifts = round(sum(shift_counts_excl_sambatz) / max(len(shift_counts_excl_sambatz), 1), 1)
+    min_shifts = min(shift_counts_excl_sambatz) if shift_counts_excl_sambatz else 0
+    max_shifts = max(shift_counts_excl_sambatz) if shift_counts_excl_sambatz else 0
+
+    # --- Rest violations ---
+    rest_violations = []
+    for sol in available:
+        assgn = ShiftAssignment.query.join(Shift).filter(
+            ShiftAssignment.soldier_id == sol.id,
+            ShiftAssignment.status == 'assigned',
+            Shift.date >= week_start, Shift.date < week_end,
+            Shift.shift_type != 'standby',
+        ).order_by(Shift.start_time).all()
+        for i in range(len(assgn) - 1):
+            end_time = assgn[i].shift.end_time
+            start_time = assgn[i + 1].shift.start_time
+            rest_hours = (start_time - end_time).total_seconds() / 3600
+            if rest_hours < MINIMUM_REST_HOURS:
+                rest_violations.append({
+                    'name': f"{sol.first_name} {sol.last_name}",
+                    'rest_hours': round(rest_hours, 1),
+                    'from_post': assgn[i].shift.post.name,
+                    'from_end': end_time.strftime('%d/%m %H:%M'),
+                    'to_post': assgn[i + 1].shift.post.name,
+                    'to_start': start_time.strftime('%d/%m %H:%M'),
+                })
+
+    # --- Patrol role check ---
+    patrol_issues = []
+    for s in shifts:
+        if s.shift_type != 'patrol':
+            continue
+        assgn = ShiftAssignment.query.filter_by(shift_id=s.id, status='assigned').all()
+        roles = [a.soldier.role for a in assgn]
+        has_driver = any(r == 'driver' for r in roles)
+        has_cmd = any(r in ('commander', 'officer') for r in roles)
+        if not has_driver or not has_cmd:
+            missing = []
+            if not has_driver:
+                missing.append('נהג')
+            if not has_cmd:
+                missing.append('מפקד')
+            patrol_issues.append({
+                'date': s.date,
+                'time': f"{s.start_time.strftime('%H:%M')}-{s.end_time.strftime('%H:%M')}",
+                'missing': ', '.join(missing),
+            })
+
+    # --- Recommendations ---
+    recommendations = []
+
+    if under_staffed:
+        recommendations.append({
+            'type': 'error',
+            'text': f'{len(under_staffed)} משמרות לא מאוישות במלואן — יש להשלים שיבוץ ידני או להריץ שיבוץ אוטומטי',
+        })
+
+    if patrol_issues:
+        recommendations.append({
+            'type': 'error',
+            'text': f'{len(patrol_issues)} סיורים חסרי נהג או מפקד — לא ניתן לצאת לסיור ללא צוות מלא',
+        })
+
+    if rest_violations:
+        recommendations.append({
+            'type': 'warning',
+            'text': f'{len(rest_violations)} הפרות מנוחה (פחות מ-{MINIMUM_REST_HOURS} שעות) — מומלץ לבדוק ולהחליף ידנית',
+        })
+
+    if max_shifts - min_shifts > 3 and shift_counts_excl_sambatz:
+        recommendations.append({
+            'type': 'warning',
+            'text': f'פער עומסים: {min_shifts}-{max_shifts} משמרות — מומלץ לאזן ידנית',
+        })
+
+    high_conc = [s for s in soldier_stats if s['concentration'] >= 85 and s['role'] != 'sambatz']
+    if high_conc:
+        names = ', '.join([s['name'] for s in high_conc])
+        recommendations.append({
+            'type': 'warning',
+            'text': f'ריכוז עמדה גבוה ({", ".join([s["name"] for s in high_conc])}) — מומלץ לגוון שיבוצים',
+        })
+
+    roles_available = {}
+    for s in available:
+        roles_available[s.role] = roles_available.get(s.role, 0) + 1
+
+    if roles_available.get('sambatz', 0) <= 1:
+        recommendations.append({
+            'type': 'info',
+            'text': f'רק {roles_available.get("sambatz", 0)} סמב"צ זמין — עומס גבוה על תפקיד זה',
+        })
+
+    soldier_count = roles_available.get('soldier', 0)
+    posts_active = Post.query.filter_by(is_active=True, post_type='patrol').all()
+    patrol_soldier_slots = 0
+    for p in posts_active:
+        reqs = PostRoleRequirement.query.filter_by(post_id=p.id, role='soldier').all()
+        patrol_soldier_slots += sum(r.count for r in reqs)
+    daily_soldier_need = patrol_soldier_slots * 3  # ~3 shifts/day
+    if soldier_count < daily_soldier_need:
+        recommendations.append({
+            'type': 'warning',
+            'text': f'חוסר בחיילים בתפקיד soldier: {soldier_count} זמינים ל-{daily_soldier_need} מקומות סיור ביום',
+        })
+
+    if at_home:
+        names = ', '.join([f"{s.first_name} {s.last_name}" for s in at_home])
+        recommendations.append({
+            'type': 'info',
+            'text': f'{len(at_home)} חיילים בבית: {names}',
+        })
+
+    if not under_staffed and not patrol_issues and not rest_violations and not high_conc:
+        recommendations.append({
+            'type': 'success',
+            'text': 'השיבוץ תקין — כל העמדות מאוישות, ללא הפרות מנוחה, גיוון טוב',
+        })
+
+    return render_template('schedule/summary.html',
+                           week_start=week_start,
+                           prev_week=prev_week,
+                           next_week=next_week,
+                           total_shifts=total_shifts,
+                           by_type=by_type,
+                           total_assignments=total_assignments,
+                           under_staffed=under_staffed,
+                           daily_coverage=daily_coverage,
+                           soldier_stats=soldier_stats,
+                           avg_shifts=avg_shifts,
+                           min_shifts=min_shifts,
+                           max_shifts=max_shifts,
+                           rest_violations=rest_violations,
+                           patrol_issues=patrol_issues,
+                           recommendations=recommendations,
+                           available_count=len(available),
+                           at_home_count=len(at_home),
+                           unavail_count=len(unavail_soldiers),
+                           roles_available=roles_available)

@@ -14,7 +14,7 @@ from app.services.assignment_engine import (
     WEIGHT_TOTAL_SHIFTS, WEIGHT_TYPE_SHIFTS,
     WEIGHT_REST_PER_HOUR, WEIGHT_NEGATIVE_PREF,
     WEIGHT_POSITIVE_PREF, WEIGHT_POST_REPEAT,
-    TIEBREAKER_MAX,
+    WEIGHT_POST_CONCENTRATION, TIEBREAKER_MAX,
 )
 from app.auth_utils import admin_required
 from datetime import datetime, date, timedelta
@@ -290,6 +290,7 @@ def index():
         {'name': 'WEIGHT_TOTAL_SHIFTS', 'value': WEIGHT_TOTAL_SHIFTS, 'desc': 'עונש לכל משמרת בהיסטוריה'},
         {'name': 'WEIGHT_TYPE_SHIFTS', 'value': WEIGHT_TYPE_SHIFTS, 'desc': 'עונש לכל משמרת מאותו סוג (שמירה/סיור)'},
         {'name': 'WEIGHT_POST_REPEAT', 'value': WEIGHT_POST_REPEAT, 'desc': 'עונש לכל משמרת באותה עמדה (גיוון עמדות)'},
+        {'name': 'WEIGHT_POST_CONCENTRATION', 'value': WEIGHT_POST_CONCENTRATION, 'desc': 'עונש ריכוז — אחוז גבוה באותה עמדה מעלה עונש בריבוע'},
         {'name': 'WEIGHT_REST_PER_HOUR', 'value': WEIGHT_REST_PER_HOUR, 'desc': 'בונוס לכל שעת מנוחה (מקסימום 48 שעות)'},
         {'name': 'TIEBREAKER_MAX', 'value': TIEBREAKER_MAX, 'desc': 'גורם אקראי למניעת שוויון'},
     ]

@@ -1,5 +1,5 @@
 import random
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import List, Dict, Optional, NamedTuple, Set
 from app.extensions import db
 from app.models.soldier import Soldier, SoldierConstraint
@@ -8,13 +8,16 @@ from app.models.assignment import ShiftAssignment
 from app.models.post import REQUIREMENT_ROLE_MAP, ROLE_POST_RESTRICTIONS
 
 MINIMUM_REST_HOURS = 8
-HISTORY_WINDOW_DAYS = 30
+HISTORY_WINDOW_DAYS = 11
 WEIGHT_TOTAL_SHIFTS = 10.0
 WEIGHT_TYPE_SHIFTS = 5.0
 WEIGHT_REST_PER_HOUR = 0.5
 WEIGHT_NEGATIVE_PREF = 3.0
 WEIGHT_POSITIVE_PREF = 2.0
 WEIGHT_POST_REPEAT = 8.0
+WEIGHT_POST_CONCENTRATION = 15.0
+WEIGHT_RESTRICTED_ROLE = 30.0
+WEIGHT_TIRED_PENALTY = 50.0
 TIEBREAKER_MAX = 0.5
 
 
@@ -80,20 +83,41 @@ def _get_standby_for_patrol(shift_id, week_start, week_end):
     ).first()
 
 
-def assign_week(week_start: date) -> AssignmentResult:
-    """Auto-assign soldiers to all unassigned shifts for the given week."""
+def assign_week(week_start: date, date_from: date = None, date_to: date = None,
+                 post_ids: List[int] = None,
+                 time_from: time = None, time_to: time = None) -> AssignmentResult:
+    """Auto-assign soldiers to unassigned shifts, with optional date/post/time filters."""
     week_end = week_start + timedelta(days=7)
     now = datetime.now()
 
+    # Apply date filters (date_to is inclusive)
+    actual_start = date_from or week_start
+    actual_end = (date_to + timedelta(days=1)) if date_to else week_end
+
     # Load unassigned, unlocked shifts — EXCLUDE standby (handled separately)
     # Skip shifts that have already ended (in the past)
-    shifts = Shift.query.filter(
-        Shift.date >= week_start,
-        Shift.date < week_end,
+    query = Shift.query.filter(
+        Shift.date >= actual_start,
+        Shift.date < actual_end,
         Shift.is_locked == False,
         Shift.shift_type != 'standby',
         Shift.end_time > now,
-    ).order_by(Shift.start_time).all()
+    )
+    if post_ids:
+        query = query.filter(Shift.post_id.in_(post_ids))
+    shifts = query.order_by(Shift.start_time).all()
+
+    # Apply time filter (filter by shift start hour)
+    if time_from or time_to:
+        filtered = []
+        for s in shifts:
+            shift_time = s.start_time.time()
+            if time_from and shift_time < time_from:
+                continue
+            if time_to and shift_time > time_to:
+                continue
+            filtered.append(s)
+        shifts = filtered
 
     # Filter to shifts that still need assignments, with role awareness
     shifts_needing_assignment = []
@@ -114,11 +138,14 @@ def assign_week(week_start: date) -> AssignmentResult:
             if needed > 0:
                 shifts_needing_assignment.append((shift, [(None, needed)]))
 
-    # Sort: day by day, patrol before guard within each day, then by start_time
+    # Sort: chronological by start_time within each day.
+    # Interleaving patrol and guard allows soldiers to get guard shifts
+    # before patrol consumes them (patrol+standby blocks 16h).
+    # Patrol's specific role slots (driver, commander) are still filled first
+    # within each patrol shift via compute_role_slots priority ordering.
     shifts_needing_assignment.sort(key=lambda x: (
         x[0].date,                        # process each day fully before moving on
-        x[0].shift_type != 'patrol',      # patrol first (more constrained)
-        x[0].start_time,                  # chronological within type
+        x[0].start_time,                  # chronological — interleave patrol & guard
     ))
 
     soldiers = Soldier.query.filter_by(is_active=True, is_available=True, is_at_home=False).all()
@@ -205,22 +232,25 @@ def assign_week(week_start: date) -> AssignmentResult:
     db.session.flush()
 
     # Mirror patrol assignments to standby shifts
-    standby_count = _assign_standby_shifts(week_start, week_end)
+    standby_count = _assign_standby_shifts(actual_start, actual_end, post_ids)
     assigned_count += standby_count
 
     db.session.commit()
     return AssignmentResult(assigned_count, len(unassigned_shifts), unassigned_shifts)
 
 
-def _assign_standby_shifts(week_start: date, week_end: date) -> int:
+def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int] = None) -> int:
     """Copy assignments from patrol shifts to their linked standby shifts."""
-    standby_shifts = Shift.query.filter(
-        Shift.date >= week_start,
-        Shift.date < week_end,
+    query = Shift.query.filter(
+        Shift.date >= date_start,
+        Shift.date < date_end,
         Shift.shift_type == 'standby',
         Shift.is_locked == False,
         Shift.source_shift_id.isnot(None),
-    ).all()
+    )
+    if post_ids:
+        query = query.filter(Shift.post_id.in_(post_ids))
+    standby_shifts = query.all()
 
     count = 0
     for standby in standby_shifts:
@@ -352,18 +382,35 @@ def _has_enough_rest(soldier_id: int, shift: Shift, history: Dict[int, SoldierHi
 
 
 def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory, post_id: int) -> float:
-    """Compute assignment score. Lower = better candidate."""
+    """Compute assignment score. Lower = better candidate.
+
+    Priority: post diversity > rest > fairness (total shifts).
+    """
     score = 0.0
+
+    # Fairness: penalize soldiers with more total shifts (equality)
     score += history_entry.total_shift_count * WEIGHT_TOTAL_SHIFTS
 
+    # Type balance: spread guard/patrol evenly per soldier
     if shift.shift_type == 'guard':
         score += history_entry.guard_count * WEIGHT_TYPE_SHIFTS
     else:
         score += history_entry.patrol_count * WEIGHT_TYPE_SHIFTS
 
-    # Post diversity: penalize repeating the same post
     same_post_count = history_entry.post_counts.get(post_id, 0)
-    score += same_post_count * WEIGHT_POST_REPEAT
+
+    if soldier.role in ROLE_POST_RESTRICTIONS:
+        # Restricted roles (e.g., sambatz → ש"ג only): exempt from post diversity
+        # penalties since they can't diversify. Give them priority at their post.
+        score -= WEIGHT_RESTRICTED_ROLE
+    else:
+        # Post diversity: penalize repeating the same post (linear)
+        score += same_post_count * WEIGHT_POST_REPEAT
+
+        # Post concentration: harsh penalty for high % of shifts at the same post
+        if history_entry.total_shift_count > 0:
+            concentration = same_post_count / history_entry.total_shift_count
+            score += (concentration ** 2) * same_post_count * WEIGHT_POST_CONCENTRATION
 
     if history_entry.last_shift_end and history_entry.last_shift_end < shift.start_time:
         hours_rest = (shift.start_time - history_entry.last_shift_end).total_seconds() / 3600
@@ -381,8 +428,13 @@ def _find_best_candidate(
     assigned_intervals: Dict[int, List[tuple]],
     acceptable_roles: Optional[Set[str]] = None,
 ) -> Optional[Soldier]:
-    """Find the best soldier for a shift based on scoring and optional role filter."""
-    candidates = []
+    """Find the best soldier for a shift based on scoring and optional role filter.
+
+    Two-pass approach: first try soldiers with enough rest, then fall back to
+    tired soldiers if no rested candidate exists — every post must be manned.
+    """
+    rested_candidates = []
+    tired_candidates = []
 
     post_name = shift.post.name if shift.post else ''
 
@@ -399,11 +451,17 @@ def _find_best_candidate(
             continue
         if _has_overlap(soldier.id, shift, assigned_intervals):
             continue
-        if not _has_enough_rest(soldier.id, shift, history, assigned_intervals):
-            continue
 
         score = _compute_score(soldier, shift, history[soldier.id], shift.post_id)
-        candidates.append((soldier, score))
+
+        if _has_enough_rest(soldier.id, shift, history, assigned_intervals):
+            rested_candidates.append((soldier, score))
+        else:
+            # Tired soldiers get a penalty but are still considered
+            tired_candidates.append((soldier, score + WEIGHT_TIRED_PENALTY))
+
+    # Prefer rested soldiers; fall back to tired ones if none available
+    candidates = rested_candidates if rested_candidates else tired_candidates
 
     if not candidates:
         return None

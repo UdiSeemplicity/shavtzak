@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+{% block title %}סיכום שיבוץ שבועי{% endblock %}
+
+{% block content %}
+<div class="summary-page">
+    <div class="summary-header">
+        <div class="week-nav">
+            <a href="{{ url_for('schedule.weekly_summary', week=prev_week.isoformat()) }}" class="btn">&rarr; שבוע קודם</a>
+            <h2>סיכום שיבוץ — {{ week_start.strftime('%d/%m/%Y') }}</h2>
+            <a href="{{ url_for('schedule.weekly_summary', week=next_week.isoformat()) }}" class="btn">שבוע הבא &larr;</a>
+        </div>
+        <a href="{{ url_for('schedule.weekly_view', week=week_start.isoformat()) }}" class="btn btn-primary">חזרה ללוח</a>
+    </div>
+
+    <!-- Recommendations -->
+    {% if recommendations %}
+    <div class="summary-section">
+        <h3>המלצות</h3>
+        <div class="recommendations-list">
+            {% for rec in recommendations %}
+            <div class="recommendation rec-{{ rec.type }}">
+                {% if rec.type == 'error' %}
+                    <span class="rec-icon">&#10060;</span>
+                {% elif rec.type == 'warning' %}
+                    <span class="rec-icon">&#9888;</span>
+                {% elif rec.type == 'success' %}
+                    <span class="rec-icon">&#10004;</span>
+                {% else %}
+                    <span class="rec-icon">&#8505;</span>
+                {% endif %}
+                {{ rec.text }}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Overview Cards -->
+    <div class="summary-section">
+        <h3>סקירה כללית</h3>
+        <div class="summary-cards">
+            <div class="summary-card">
+                <div class="card-value">{{ total_shifts }}</div>
+                <div class="card-label">משמרות</div>
+                <div class="card-detail">סיור: {{ by_type.get('patrol', 0) }} | ש"ג: {{ by_type.get('guard', 0) }} | כוננות: {{ by_type.get('standby', 0) }}</div>
+            </div>
+            <div class="summary-card">
+                <div class="card-value">{{ total_assignments }}</div>
+                <div class="card-label">שיבוצים</div>
+            </div>
+            <div class="summary-card">
+                <div class="card-value">{{ available_count }}</div>
+                <div class="card-label">חיילים זמינים</div>
+                <div class="card-detail">בבית: {{ at_home_count }} | לא זמינים: {{ unavail_count }}</div>
+            </div>
+            <div class="summary-card {% if under_staffed %}card-error{% else %}card-success{% endif %}">
+                <div class="card-value">{{ under_staffed|length }}</div>
+                <div class="card-label">משמרות חסרות</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Daily Coverage -->
+    <div class="summary-section">
+        <h3>כיסוי יומי</h3>
+        <div class="coverage-grid">
+            {% for day in daily_coverage %}
+            <div class="coverage-day {% if day.full %}cov-full{% else %}cov-partial{% endif %}">
+                <div class="cov-day-name">{{ day.day_name }}</div>
+                <div class="cov-date">{{ day.date.strftime('%d/%m') }}</div>
+                <div class="cov-bar-container">
+                    <div class="cov-bar" style="width: {{ (day.filled / day.total * 100) if day.total > 0 else 0 }}%"></div>
+                </div>
+                <div class="cov-count">{{ day.filled }}/{{ day.total }}</div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Workload Table -->
+    <div class="summary-section">
+        <h3>עומס לפי חייל</h3>
+        <div class="stats-bar">
+            <span>טווח: {{ min_shifts }}-{{ max_shifts }}</span>
+            <span>ממוצע: {{ avg_shifts }}</span>
+        </div>
+        <div class="table-responsive">
+            <table class="summary-table">
+                <thead>
+                    <tr>
+                        <th>חייל</th>
+                        <th>תפקיד</th>
+                        <th>משמרות</th>
+                        <th>חלוקה</th>
+                        <th>ריכוז</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for s in soldier_stats %}
+                    <tr class="{% if s.concentration >= 85 and s.role != 'sambatz' %}row-warning{% endif %}">
+                        <td>{{ s.name }}</td>
+                        <td>{{ s.role }}</td>
+                        <td>
+                            <div class="shift-count-bar">
+                                <div class="shift-count-fill" style="width: {{ (s.shift_count / max_shifts * 100) if max_shifts > 0 else 0 }}%"></div>
+                                <span>{{ s.shift_count }}</span>
+                            </div>
+                        </td>
+                        <td class="post-breakdown">
+                            {% for post_name, count in s.posts.items() %}
+                                <span class="post-tag">{{ post_name }}: {{ count }}</span>
+                            {% endfor %}
+                        </td>
+                        <td>
+                            <span class="conc-badge {% if s.concentration >= 85 and s.role != 'sambatz' %}conc-high{% elif s.concentration >= 70 %}conc-mid{% else %}conc-low{% endif %}">
+                                {{ s.concentration }}%
+                            </span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Rest Violations -->
+    {% if rest_violations %}
+    <div class="summary-section">
+        <h3>הפרות מנוחה (פחות מ-{{ 8 }} שעות)</h3>
+        <div class="table-responsive">
+            <table class="summary-table violations-table">
+                <thead>
+                    <tr>
+                        <th>חייל</th>
+                        <th>מנוחה</th>
+                        <th>ממשמרת</th>
+                        <th>למשמרת</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for v in rest_violations %}
+                    <tr>
+                        <td>{{ v.name }}</td>
+                        <td><span class="rest-badge">{{ v.rest_hours }} שעות</span></td>
+                        <td>{{ v.from_post }} ({{ v.from_end }})</td>
+                        <td>{{ v.to_post }} ({{ v.to_start }})</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Patrol Issues -->
+    {% if patrol_issues %}
+    <div class="summary-section">
+        <h3>סיורים חסרי תפקידים</h3>
+        <div class="table-responsive">
+            <table class="summary-table">
+                <thead>
+                    <tr>
+                        <th>תאריך</th>
+                        <th>שעות</th>
+                        <th>חסר</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in patrol_issues %}
+                    <tr>
+                        <td>{{ p.date.strftime('%d/%m') }}</td>
+                        <td>{{ p.time }}</td>
+                        <td class="missing-role">{{ p.missing }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Under-staffed shifts -->
+    {% if under_staffed %}
+    <div class="summary-section">
+        <h3>משמרות לא מאוישות</h3>
+        <div class="table-responsive">
+            <table class="summary-table">
+                <thead>
+                    <tr>
+                        <th>עמדה</th>
+                        <th>תאריך</th>
+                        <th>שעות</th>
+                        <th>מאויש</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for u in under_staffed %}
+                    <tr>
+                        <td>{{ u.post }}</td>
+                        <td>{{ u.date.strftime('%d/%m') }}</td>
+                        <td>{{ u.time }}</td>
+                        <td><span class="rest-badge">{{ u.assigned }}/{{ u.needed }}</span></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Force Composition -->
+    <div class="summary-section">
+        <h3>הרכב כוח</h3>
+        <div class="summary-cards">
+            {% for role, count in roles_available.items() %}
+            <div class="summary-card card-small">
+                <div class="card-value">{{ count }}</div>
+                <div class="card-label">{{ role }}</div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

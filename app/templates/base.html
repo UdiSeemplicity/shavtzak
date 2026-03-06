@@ -26,6 +26,9 @@
             <li><a href="{{ url_for('snapshots.list_snapshots') }}" {% if request.blueprint == 'snapshots' %}class="active"{% endif %}>גיבויים</a></li>
             <li><a href="{{ url_for('validations.index') }}" {% if request.blueprint == 'validations' %}class="active"{% endif %}>ולידציות</a></li>
             {% endif %}
+            {% if current_user.is_authenticated and current_user.is_admin %}
+            <li><a href="{{ url_for('schedule.weekly_summary') }}" {% if request.endpoint == 'schedule.weekly_summary' %}class="active"{% endif %}>סיכום שיבוץ</a></li>
+            {% endif %}
             {% if current_user.is_authenticated %}
             <li><a href="{{ url_for('analytics.overview') }}" {% if request.blueprint == 'analytics' %}class="active"{% endif %}>אנליטיקה</a></li>
             {% endif %}

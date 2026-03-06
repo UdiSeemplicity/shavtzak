@@ -19,10 +19,7 @@
         <input type="hidden" name="week_start" value="{{ week_start.isoformat() }}">
         <button type="submit" class="btn btn-primary">ייצר משמרות מתבניות</button>
     </form>
-    <form method="POST" action="{{ url_for('schedule.auto_assign') }}" class="inline-form">
-        <input type="hidden" name="week_start" value="{{ week_start.isoformat() }}">
-        <button type="submit" class="btn btn-success">שבץ אוטומטית</button>
-    </form>
+    <button type="button" class="btn btn-success" onclick="showAssignModal()">שבץ אוטומטית</button>
     <a href="{{ url_for('schedule.weekly_view') }}" class="btn">שבוע נוכחי</a>
     <form method="POST" action="{{ url_for('schedule.clear_week') }}" class="inline-form"
           onsubmit="return confirm('למחוק את כל המשמרות של השבוע?')">
@@ -191,6 +188,55 @@
             <button class="btn btn-primary" onclick="bulkChangeTimes()">עדכן</button>
             <button class="btn" onclick="hideTimeModal()">ביטול</button>
         </div>
+    </div>
+</div>
+
+<!-- Auto-Assign Modal -->
+<div id="assign-modal" class="bulk-modal-overlay" style="display:none">
+    <div class="bulk-modal">
+        <h3>שיבוץ אוטומטי</h3>
+        <form method="POST" action="{{ url_for('schedule.auto_assign') }}">
+            <input type="hidden" name="week_start" value="{{ week_start.isoformat() }}">
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>מתאריך</label>
+                    <input type="date" name="date_from" value="{{ week_start.isoformat() }}">
+                </div>
+                <div class="form-group">
+                    <label>עד תאריך</label>
+                    <input type="date" name="date_to" value="{{ days[-1].isoformat() }}">
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>משעה (ריק = הכל)</label>
+                    <input type="time" name="time_from">
+                </div>
+                <div class="form-group">
+                    <label>עד שעה</label>
+                    <input type="time" name="time_to">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>עמדות (השאר ריק לכולן)</label>
+                <div class="checkbox-group">
+                    {% for post in posts %}
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="post_ids" value="{{ post.id }}">
+                        {{ post.name }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-success">שבץ</button>
+                <button type="button" class="btn" onclick="hideAssignModal()">ביטול</button>
+            </div>
+        </form>
     </div>
 </div>
 {% endif %}
