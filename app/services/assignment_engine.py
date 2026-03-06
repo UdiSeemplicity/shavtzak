@@ -14,6 +14,7 @@ WEIGHT_TYPE_SHIFTS = 5.0
 WEIGHT_REST_PER_HOUR = 0.5
 WEIGHT_NEGATIVE_PREF = 3.0
 WEIGHT_POSITIVE_PREF = 2.0
+WEIGHT_POST_REPEAT = 8.0
 TIEBREAKER_MAX = 0.5
 
 
@@ -22,6 +23,7 @@ class SoldierHistory:
         self.total_shift_count = 0
         self.guard_count = 0
         self.patrol_count = 0
+        self.post_counts: Dict[int, int] = {}
         self.last_shift_end: Optional[datetime] = None
 
 
@@ -184,6 +186,7 @@ def assign_week(week_start: date) -> AssignmentResult:
                         history[best.id].guard_count += 1
                     else:
                         history[best.id].patrol_count += 1
+                    history[best.id].post_counts[shift.post_id] = history[best.id].post_counts.get(shift.post_id, 0) + 1
 
                     # last_shift_end should include standby time so rest is measured after standby
                     if shift.shift_type == 'patrol':
@@ -266,6 +269,9 @@ def _build_history(soldiers: List[Soldier], week_start: date) -> Dict[int, Soldi
                     h.guard_count += 1
                 else:
                     h.patrol_count += 1
+                # Track per-post counts for diversity
+                post_id = a.shift.post_id
+                h.post_counts[post_id] = h.post_counts.get(post_id, 0) + 1
             # Always track latest end time (including standby) for rest calculation
             if h.last_shift_end is None or a.shift.end_time > h.last_shift_end:
                 h.last_shift_end = a.shift.end_time
@@ -345,7 +351,7 @@ def _has_enough_rest(soldier_id: int, shift: Shift, history: Dict[int, SoldierHi
     return hours_rest >= MINIMUM_REST_HOURS
 
 
-def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory) -> float:
+def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory, post_id: int) -> float:
     """Compute assignment score. Lower = better candidate."""
     score = 0.0
     score += history_entry.total_shift_count * WEIGHT_TOTAL_SHIFTS
@@ -354,6 +360,10 @@ def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory
         score += history_entry.guard_count * WEIGHT_TYPE_SHIFTS
     else:
         score += history_entry.patrol_count * WEIGHT_TYPE_SHIFTS
+
+    # Post diversity: penalize repeating the same post
+    same_post_count = history_entry.post_counts.get(post_id, 0)
+    score += same_post_count * WEIGHT_POST_REPEAT
 
     if history_entry.last_shift_end and history_entry.last_shift_end < shift.start_time:
         hours_rest = (shift.start_time - history_entry.last_shift_end).total_seconds() / 3600
@@ -392,7 +402,7 @@ def _find_best_candidate(
         if not _has_enough_rest(soldier.id, shift, history, assigned_intervals):
             continue
 
-        score = _compute_score(soldier, shift, history[soldier.id])
+        score = _compute_score(soldier, shift, history[soldier.id], shift.post_id)
         candidates.append((soldier, score))
 
     if not candidates:
