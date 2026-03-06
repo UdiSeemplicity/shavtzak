@@ -1136,6 +1136,25 @@ a:hover {
     .detail-grid {
         grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     }
+
+    /* ── Validations mobile ── */
+    .rules-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .rules-table {
+        display: block;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .check-card {
+        padding: 0.75rem;
+    }
+
+    .rules-card {
+        padding: 1rem;
+    }
 }
 
 /* Checkbox Group */
@@ -1748,6 +1767,257 @@ h3 {
     font-size: 0.7rem;
     font-weight: 500;
     margin-right: 0.3rem;
+}
+
+/* ── Validations Page ───────────────────────── */
+
+.checks-summary {
+    display: flex;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+    flex-wrap: wrap;
+}
+
+.checks-summary-badge {
+    display: inline-block;
+    padding: 0.3rem 0.9rem;
+    border-radius: 20px;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.checks-summary-badge.error {
+    background: #fef2f2;
+    color: #dc2626;
+    border: 1px solid #fecaca;
+}
+
+.checks-summary-badge.warning {
+    background: #fffbeb;
+    color: #d97706;
+    border: 1px solid #fde68a;
+}
+
+.checks-summary-badge.ok {
+    background: #dcfce7;
+    color: #16a34a;
+    border: 1px solid #86efac;
+}
+
+.checks-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 2rem;
+}
+
+.check-card {
+    background: white;
+    border-radius: 8px;
+    padding: 0.85rem 1rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    border-right: 4px solid #d1d5db;
+}
+
+.check-card.check-ok {
+    border-right-color: #16a34a;
+}
+
+.check-card.check-warning {
+    border-right-color: #f59e0b;
+    background: #fffbeb;
+}
+
+.check-card.check-error {
+    border-right-color: #dc2626;
+    background: #fef2f2;
+}
+
+.check-card.check-info {
+    border-right-color: #3b82f6;
+    background: #eff6ff;
+}
+
+.check-icon {
+    font-size: 1.3rem;
+    flex-shrink: 0;
+    line-height: 1;
+    padding-top: 0.1rem;
+}
+
+.check-content {
+    flex: 1;
+    min-width: 0;
+}
+
+.check-title {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: #1a1a2e;
+}
+
+.check-message {
+    font-size: 0.85rem;
+    color: #4b5563;
+    margin-top: 0.15rem;
+}
+
+.check-detail {
+    margin-top: 0.4rem;
+}
+
+.check-detail summary {
+    cursor: pointer;
+    font-size: 0.8rem;
+    color: #6b7280;
+}
+
+.check-detail-text {
+    font-size: 0.8rem;
+    color: #6b7280;
+    margin-top: 0.3rem;
+    padding: 0.4rem 0.6rem;
+    background: rgba(0,0,0,0.03);
+    border-radius: 4px;
+    word-break: break-word;
+}
+
+/* Rules Grid */
+.rules-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+    gap: 1rem;
+    margin-bottom: 2rem;
+}
+
+.rules-card {
+    background: white;
+    border-radius: 10px;
+    padding: 1.25rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    border-top: 3px solid #2563eb;
+}
+
+.rules-card h3 {
+    margin: 0 0 0.25rem;
+    font-size: 1.05rem;
+}
+
+.rules-desc {
+    font-size: 0.8rem;
+    color: #6b7280;
+    margin-bottom: 0.75rem;
+}
+
+.rules-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+
+.rules-table th {
+    background: #f8fafc;
+    padding: 0.5rem 0.6rem;
+    text-align: right;
+    border-bottom: 2px solid #e2e8f0;
+    font-weight: 600;
+    font-size: 0.8rem;
+}
+
+.rules-table td {
+    padding: 0.45rem 0.6rem;
+    border-bottom: 1px solid #f1f5f9;
+    vertical-align: top;
+}
+
+.param-name {
+    font-family: monospace;
+    font-size: 0.75rem;
+    color: #6366f1;
+    direction: ltr;
+    text-align: right;
+}
+
+.param-value {
+    text-align: center;
+    white-space: nowrap;
+}
+
+.rules-note {
+    margin-top: 0.75rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid #e5e7eb;
+    font-size: 0.85rem;
+}
+
+.restriction-badge {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fde68a;
+    border-radius: 10px;
+    font-size: 0.8rem;
+    margin: 0.25rem 0.25rem 0 0;
+}
+
+/* Assignment order steps */
+.rules-steps {
+    padding-right: 1.2rem;
+    font-size: 0.85rem;
+    line-height: 1.8;
+    color: #374151;
+}
+
+.rules-steps li {
+    margin-bottom: 0.3rem;
+}
+
+/* Force Status */
+.force-stats {
+    margin-bottom: 0.75rem;
+}
+
+.force-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.3rem 0;
+    font-size: 0.9rem;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.force-label {
+    color: #6b7280;
+}
+
+.text-green { color: #16a34a; }
+.text-orange { color: #d97706; }
+.text-red { color: #dc2626; }
+
+.rules-card h4 {
+    font-size: 0.9rem;
+    margin: 0.75rem 0 0.4rem;
+    color: #374151;
+}
+
+.role-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.role-count-item {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: #f8fafc;
+    padding: 0.3rem 0.6rem;
+    border-radius: 6px;
+    font-size: 0.85rem;
 }
 
 /* ── Database Snapshots ──────────────────────── */

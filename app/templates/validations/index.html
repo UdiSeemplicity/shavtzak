@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}ולידציות ולוגיקה - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>ולידציות ולוגיקה</h1>
+</div>
+
+<!-- ── Section A: System Checks ── -->
+<h2>בדיקות מערכת</h2>
+<div class="checks-summary">
+    {% if error_count > 0 %}
+    <span class="checks-summary-badge error">{{ error_count }} שגיאות</span>
+    {% endif %}
+    {% if warning_count > 0 %}
+    <span class="checks-summary-badge warning">{{ warning_count }} אזהרות</span>
+    {% endif %}
+    {% if ok_count > 0 %}
+    <span class="checks-summary-badge ok">{{ ok_count }} תקין</span>
+    {% endif %}
+</div>
+
+<div class="checks-grid">
+    {% for check in checks %}
+    <div class="check-card check-{{ check.status }}">
+        <div class="check-icon">
+            {% if check.status == 'ok' %}&#x2705;
+            {% elif check.status == 'warning' %}&#x26A0;&#xFE0F;
+            {% elif check.status == 'error' %}&#x274C;
+            {% else %}&#x2139;&#xFE0F;{% endif %}
+        </div>
+        <div class="check-content">
+            <div class="check-title">{{ check.title }}</div>
+            <div class="check-message">{{ check.message }}</div>
+            {% if check.detail %}
+            <details class="check-detail">
+                <summary>פרטים</summary>
+                <div class="check-detail-text">{{ check.detail }}</div>
+            </details>
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- ── Section B: Assignment Rules ── -->
+<h2>חוקי שיבוץ</h2>
+
+<div class="rules-grid">
+    <!-- Card 1: Role Mapping -->
+    <div class="rules-card">
+        <h3>מיפוי תפקידים</h3>
+        <p class="rules-desc">איזה תפקיד חייל ממלא איזו דרישה בעמדה</p>
+        <table class="rules-table">
+            <thead>
+                <tr>
+                    <th>דרישת עמדה</th>
+                    <th>תפקידים מתאימים</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for rm in role_mapping %}
+                <tr>
+                    <td><strong>{{ rm.requirement }}</strong></td>
+                    <td>{{ rm.roles }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% if post_restrictions %}
+        <div class="rules-note">
+            <strong>הגבלות עמדה:</strong>
+            {% for pr in post_restrictions %}
+            <span class="restriction-badge">{{ pr.role }} &larr; {{ pr.restriction }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Card 2: Scoring Parameters -->
+    <div class="rules-card">
+        <h3>פרמטרי שיבוץ</h3>
+        <p class="rules-desc">המשקולות והקבועים שמשפיעים על בחירת חיילים</p>
+        <table class="rules-table">
+            <thead>
+                <tr>
+                    <th>פרמטר</th>
+                    <th>ערך</th>
+                    <th>תיאור</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for sp in scoring_params %}
+                <tr>
+                    <td class="param-name">{{ sp.name }}</td>
+                    <td class="param-value"><strong>{{ sp.value }}</strong></td>
+                    <td>{{ sp.desc }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Card 3: Assignment Order -->
+    <div class="rules-card">
+        <h3>סדר שיבוץ</h3>
+        <p class="rules-desc">איך מנוע השיבוץ עובד צעד אחר צעד</p>
+        <ol class="rules-steps">
+            <li>עיבוד כל יום במלואו לפני המעבר ליום הבא</li>
+            <li>בתוך היום: <strong>סיור קודם</strong> (יותר מוגבל), אחר כך <strong>שמירה</strong></li>
+            <li>בתוך סיור: משבצות נהג &larr; מפקד &larr; חייל</li>
+            <li>כוננות משוכפלת אוטומטית מהסיור</li>
+            <li>סינון מועמדים: תפקיד &rarr; הגבלת עמדה &rarr; חסימות &rarr; חפיפות &rarr; מנוחה</li>
+            <li>הציון הנמוך ביותר מנצח (פחות משמרות + יותר מנוחה = עדיף)</li>
+        </ol>
+    </div>
+
+    <!-- Card 4: Force Status -->
+    <div class="rules-card">
+        <h3>סטטוס כוחות</h3>
+        <p class="rules-desc">מצב נוכחי של כוח האדם והעמדות</p>
+        <div class="force-stats">
+            <div class="force-row">
+                <span class="force-label">חיילים פעילים:</span>
+                <strong>{{ force_status.total_active }}</strong>
+            </div>
+            <div class="force-row">
+                <span class="force-label">זמינים:</span>
+                <strong class="text-green">{{ force_status.available }}</strong>
+            </div>
+            <div class="force-row">
+                <span class="force-label">בבית:</span>
+                <strong class="text-orange">{{ force_status.at_home }}</strong>
+            </div>
+            <div class="force-row">
+                <span class="force-label">לא זמינים:</span>
+                <strong class="text-red">{{ force_status.unavailable }}</strong>
+            </div>
+        </div>
+        <h4>חלוקה לפי תפקיד</h4>
+        <div class="role-counts">
+            {% for role_key, count in force_status.role_counts.items() %}
+            <div class="role-count-item">
+                <span class="role-badge">{{ role_labels.get(role_key, role_key) }}</span>
+                <strong>{{ count }}</strong>
+            </div>
+            {% endfor %}
+        </div>
+        <h4>עמדות</h4>
+        <div class="force-stats">
+            <div class="force-row">
+                <span class="force-label">עמדות שמירה:</span>
+                <strong>{{ force_status.guard_posts }}</strong>
+            </div>
+            <div class="force-row">
+                <span class="force-label">עמדות סיור:</span>
+                <strong>{{ force_status.patrol_posts }}</strong>
+            </div>
+            <div class="force-row">
+                <span class="force-label">תבניות משמרת:</span>
+                <strong>{{ force_status.template_count }}</strong>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

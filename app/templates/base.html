@@ -24,6 +24,7 @@
             <li><a href="{{ url_for('soldiers.list_soldiers') }}" {% if request.blueprint == 'soldiers' %}class="active"{% endif %}>חיילים</a></li>
             <li><a href="{{ url_for('posts.list_posts') }}" {% if request.blueprint == 'posts' %}class="active"{% endif %}>עמדות</a></li>
             <li><a href="{{ url_for('snapshots.list_snapshots') }}" {% if request.blueprint == 'snapshots' %}class="active"{% endif %}>גיבויים</a></li>
+            <li><a href="{{ url_for('validations.index') }}" {% if request.blueprint == 'validations' %}class="active"{% endif %}>ולידציות</a></li>
             {% endif %}
             {% if current_user.is_authenticated %}
             <li><a href="{{ url_for('analytics.overview') }}" {% if request.blueprint == 'analytics' %}class="active"{% endif %}>אנליטיקה</a></li>
