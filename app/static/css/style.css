@@ -1256,26 +1256,25 @@ h3 {
 /* Floating toolbar */
 #bulk-toolbar {
     position: fixed;
-    bottom: -80px;
+    bottom: 20px;
     left: 50%;
     transform: translateX(-50%);
     background: #1e293b;
     color: white;
     padding: 0.75rem 1.5rem;
     border-radius: 12px;
-    display: flex;
+    display: none;
     align-items: center;
     gap: 1rem;
     z-index: 200;
     box-shadow: 0 -4px 20px rgba(0,0,0,0.25);
-    transition: bottom 0.3s ease;
     max-width: 95vw;
     flex-wrap: wrap;
     justify-content: center;
 }
 
 #bulk-toolbar.visible {
-    bottom: 20px;
+    display: flex;
 }
 
 #bulk-count {

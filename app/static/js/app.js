@@ -77,13 +77,13 @@ const selectedShifts = new Set();
 
 function toggleShiftSelection(checkbox) {
     const id = parseInt(checkbox.value);
-    const block = checkbox.closest('.shift-block');
+    const block = checkbox.closest('.shift-block') || checkbox.closest('.mobile-shift-block');
     if (checkbox.checked) {
         selectedShifts.add(id);
-        block.classList.add('selected');
+        if (block) block.classList.add('selected');
     } else {
         selectedShifts.delete(id);
-        block.classList.remove('selected');
+        if (block) block.classList.remove('selected');
     }
     updateBulkToolbar();
 }
@@ -104,7 +104,8 @@ function deselectAll() {
     selectedShifts.clear();
     document.querySelectorAll('.shift-checkbox').forEach(cb => {
         cb.checked = false;
-        cb.closest('.shift-block').classList.remove('selected');
+        var block = cb.closest('.shift-block') || cb.closest('.mobile-shift-block');
+        if (block) block.classList.remove('selected');
     });
     updateBulkToolbar();
 }
