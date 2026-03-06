@@ -28,6 +28,7 @@ def create_app(config_name='development'):
     from app.blueprints.schedule import schedule_bp
     from app.blueprints.api import api_bp
     from app.blueprints.analytics import analytics_bp
+    from app.blueprints.snapshots import snapshots_bp
 
     app.register_blueprint(auth_bp, url_prefix='/auth')
     app.register_blueprint(soldiers_bp, url_prefix='/soldiers')
@@ -36,6 +37,7 @@ def create_app(config_name='development'):
     app.register_blueprint(schedule_bp, url_prefix='/schedule')
     app.register_blueprint(api_bp, url_prefix='/api')
     app.register_blueprint(analytics_bp, url_prefix='/analytics')
+    app.register_blueprint(snapshots_bp, url_prefix='/snapshots')
 
     @app.route('/')
     @login_required

@@ -9,7 +9,7 @@ from app.models.post import Post
 from app.models.snapshot import WeekSnapshot
 from app.services.schedule_generator import generate_week_shifts
 from app.services.assignment_engine import assign_week
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from collections import defaultdict
 
 
@@ -69,6 +69,7 @@ def weekly_view():
                            prev_week=prev_week,
                            next_week=next_week,
                            today=date.today(),
+                           now=datetime.now(),
                            latest_snapshot=latest_snapshot)
 
 

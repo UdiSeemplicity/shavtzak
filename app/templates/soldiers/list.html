@@ -25,11 +25,17 @@
     <tbody>
         {% for soldier in soldiers %}
         <tr class="{% if soldier.is_at_home %}at-home-row{% endif %}">
-            <td><a href="{{ url_for('soldiers.detail', soldier_id=soldier.id) }}">{{ soldier.full_name }}</a></td>
+            <td>
+                <a href="{{ url_for('soldiers.detail', soldier_id=soldier.id) }}">{{ soldier.full_name }}</a>
+                {% if soldier.id in blocked_ids %}
+                <span class="block-badge" title="יש חסימה פעילה או עתידית">חסום</span>
+                {% endif %}
+            </td>
             <td>
                 {% if soldier.role == 'commander' %}מפקד
                 {% elif soldier.role == 'officer' %}קצין
                 {% elif soldier.role == 'driver' %}נהג
+                {% elif soldier.role == 'sambatz' %}סמבץ
                 {% else %}חייל{% endif %}
             </td>
             <td>{{ soldier.phone or '-' }}</td>

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from app.extensions import db
 
 
@@ -8,6 +8,7 @@ ROLE_LABELS = {
     'commander': 'מפקד',
     'officer': 'קצין',
     'driver': 'נהג',
+    'sambatz': 'סמבץ',
 }
 
 # Hebrew labels for requirement roles
@@ -21,7 +22,13 @@ REQUIREMENT_ROLE_LABELS = {
 REQUIREMENT_ROLE_MAP = {
     'driver': {'driver'},
     'commander_officer': {'commander', 'officer'},
-    'soldier': {'soldier', 'commander', 'officer', 'driver'},  # any role can fill generic slot
+    'soldier': {'soldier', 'commander', 'officer', 'driver'},  # any role can fill generic slot (not sambatz)
+}
+
+# Roles restricted to specific posts (post name substring → allowed roles)
+# sambatz can ONLY be assigned to ש״ג
+ROLE_POST_RESTRICTIONS = {
+    'sambatz': 'ש״ג',
 }
 
 
@@ -35,6 +42,10 @@ class Post(db.Model):
     soldiers_required = db.Column(db.Integer, nullable=False, default=1)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+    # Shift generation: cycle start time + duration per shift (hours)
+    shift_duration_hours = db.Column(db.Integer, nullable=False, default=4)
+    shift_start_time = db.Column(db.Time, nullable=False, default=time(6, 0))  # default 06:00
 
     shifts = db.relationship('Shift', back_populates='post')
     templates = db.relationship('ShiftTemplate', back_populates='post')

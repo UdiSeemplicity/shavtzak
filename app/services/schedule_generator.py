@@ -1,55 +1,63 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, time
 from app.extensions import db
-from app.models.shift import Shift, ShiftTemplate
-from app.models.assignment import ShiftAssignment
+from app.models.shift import Shift
 from app.models.post import Post
 
 
 def generate_week_shifts(week_start: date) -> int:
-    """Generate Shift records for a week from active ShiftTemplates.
+    """Generate shifts for a week based on each post's duration settings.
 
-    Only adds missing shifts — existing shifts (and their assignments)
-    are preserved. Also generates standby shifts for new patrol shifts.
+    For each active post, creates consecutive shifts of
+    `post.shift_duration_hours` length, starting at `post.shift_start_time`,
+    covering the full 24-hour cycle, for every day of the week.
+
+    Skips shifts that already exist (same post, date, start_time).
+    Also generates standby shifts for patrol posts.
 
     Returns the number of NEW shifts created.
     """
     week_end = week_start + timedelta(days=7)
-
-    # Generate from active templates (skip if shift already exists)
-    templates = ShiftTemplate.query.filter_by(is_active=True).all()
+    posts = Post.query.filter_by(is_active=True).all()
     count = 0
 
-    for template in templates:
-        # Find the date in this week matching the template's day_of_week
-        offset = (template.day_of_week - week_start.weekday()) % 7
-        shift_date = week_start + timedelta(days=offset)
-
-        # Handle overnight shifts (end_hour < start_hour)
-        start_dt = datetime.combine(shift_date, template.start_hour)
-        if template.end_hour <= template.start_hour:
-            end_dt = datetime.combine(shift_date + timedelta(days=1), template.end_hour)
-        else:
-            end_dt = datetime.combine(shift_date, template.end_hour)
-
-        # Skip if a shift already exists for this slot (any state)
-        existing = Shift.query.filter_by(
-            post_id=template.post_id,
-            date=shift_date,
-            start_time=start_dt,
-        ).first()
-
-        if existing:
+    for post in posts:
+        # Skip the standby post — it's auto-generated from patrol shifts
+        if 'כוננות' in post.name:
             continue
 
-        shift = Shift(
-            post_id=template.post_id,
-            shift_type=template.shift_type,
-            start_time=start_dt,
-            end_time=end_dt,
-            date=shift_date,
-        )
-        db.session.add(shift)
-        count += 1
+        duration_hours = post.shift_duration_hours or 4
+        cycle_start = post.shift_start_time or time(6, 0)
+        shift_type = post.post_type  # 'guard' or 'patrol'
+
+        for day_offset in range(7):
+            shift_date = week_start + timedelta(days=day_offset)
+
+            # Generate consecutive shifts to fill 24 hours
+            current_start = datetime.combine(shift_date, cycle_start)
+            cycle_end = current_start + timedelta(hours=24)
+
+            while current_start < cycle_end:
+                current_end = current_start + timedelta(hours=duration_hours)
+
+                # Skip if shift already exists
+                existing = Shift.query.filter_by(
+                    post_id=post.id,
+                    date=current_start.date(),
+                    start_time=current_start,
+                ).first()
+
+                if not existing:
+                    shift = Shift(
+                        post_id=post.id,
+                        shift_type=shift_type,
+                        start_time=current_start,
+                        end_time=current_end,
+                        date=current_start.date(),
+                    )
+                    db.session.add(shift)
+                    count += 1
+
+                current_start = current_end
 
     # Flush to get IDs for patrol shifts before creating standby
     db.session.flush()

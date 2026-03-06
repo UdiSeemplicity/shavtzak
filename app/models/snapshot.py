@@ -1,8 +1,10 @@
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from app.extensions import db
-from app.models.shift import Shift
+from app.models.shift import Shift, ShiftTemplate
 from app.models.assignment import ShiftAssignment
+from app.models.soldier import Soldier, SoldierConstraint
+from app.models.post import Post, PostRoleRequirement
 
 
 class WeekSnapshot(db.Model):
@@ -136,3 +138,210 @@ class WeekSnapshot(db.Model):
 
         db.session.commit()
         return len(data)
+
+
+def _dt(val):
+    """Serialize datetime/date/time to ISO string."""
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val.isoformat()
+    if isinstance(val, date):
+        return val.isoformat()
+    if isinstance(val, time):
+        return val.isoformat()
+    return str(val)
+
+
+class DbSnapshot(db.Model):
+    __tablename__ = 'db_snapshots'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False)
+    description = db.Column(db.String(200), default='')
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    data = db.Column(db.Text, nullable=False)  # Full JSON of all tables
+    record_counts = db.Column(db.Text, nullable=False)  # Summary JSON
+
+    @staticmethod
+    def create_snapshot(name: str, description: str = '') -> 'DbSnapshot':
+        """Serialize all tables (except users) to JSON and save."""
+        data = {
+            'soldiers': [{
+                'id': s.id, 'first_name': s.first_name, 'last_name': s.last_name,
+                'phone': s.phone, 'is_active': s.is_active, 'is_available': s.is_available,
+                'is_at_home': s.is_at_home, 'role': s.role, 'notes': s.notes,
+                'created_at': _dt(s.created_at), 'updated_at': _dt(s.updated_at),
+            } for s in Soldier.query.all()],
+
+            'soldier_constraints': [{
+                'id': c.id, 'soldier_id': c.soldier_id, 'constraint_type': c.constraint_type,
+                'start_time': _dt(c.start_time), 'end_time': _dt(c.end_time),
+                'reason': c.reason, 'is_recurring': c.is_recurring,
+                'day_of_week': c.day_of_week, 'created_at': _dt(c.created_at),
+            } for c in SoldierConstraint.query.all()],
+
+            'posts': [{
+                'id': p.id, 'name': p.name, 'post_type': p.post_type,
+                'description': p.description, 'soldiers_required': p.soldiers_required,
+                'is_active': p.is_active, 'created_at': _dt(p.created_at),
+                'shift_duration_hours': p.shift_duration_hours,
+                'shift_start_time': _dt(p.shift_start_time),
+            } for p in Post.query.all()],
+
+            'post_role_requirements': [{
+                'id': r.id, 'post_id': r.post_id, 'role': r.role, 'count': r.count,
+            } for r in PostRoleRequirement.query.all()],
+
+            'shift_templates': [{
+                'id': t.id, 'post_id': t.post_id, 'day_of_week': t.day_of_week,
+                'start_hour': _dt(t.start_hour), 'end_hour': _dt(t.end_hour),
+                'shift_type': t.shift_type, 'is_active': t.is_active,
+            } for t in ShiftTemplate.query.all()],
+
+            'shifts': [{
+                'id': s.id, 'post_id': s.post_id, 'shift_type': s.shift_type,
+                'start_time': _dt(s.start_time), 'end_time': _dt(s.end_time),
+                'date': _dt(s.date), 'is_locked': s.is_locked, 'notes': s.notes,
+                'created_at': _dt(s.created_at), 'source_shift_id': s.source_shift_id,
+            } for s in Shift.query.all()],
+
+            'shift_assignments': [{
+                'id': a.id, 'shift_id': a.shift_id, 'soldier_id': a.soldier_id,
+                'assigned_by': a.assigned_by, 'assigned_at': _dt(a.assigned_at),
+                'status': a.status,
+            } for a in ShiftAssignment.query.all()],
+        }
+
+        counts = {k: len(v) for k, v in data.items()}
+
+        snapshot = DbSnapshot(
+            name=name,
+            description=description,
+            data=json.dumps(data, ensure_ascii=False),
+            record_counts=json.dumps(counts, ensure_ascii=False),
+        )
+        db.session.add(snapshot)
+        db.session.commit()
+        return snapshot
+
+    @staticmethod
+    def restore_snapshot(snapshot_id: int) -> dict:
+        """Restore full DB from a snapshot. Returns record counts."""
+        snapshot = DbSnapshot.query.get(snapshot_id)
+        if not snapshot:
+            return {}
+
+        data = json.loads(snapshot.data)
+
+        def parse_dt(val):
+            if val is None:
+                return None
+            return datetime.fromisoformat(val)
+
+        def parse_date(val):
+            if val is None:
+                return None
+            return date.fromisoformat(val)
+
+        def parse_time(val):
+            if val is None:
+                return None
+            return time.fromisoformat(val)
+
+        # Clear existing data in FK-safe order
+        ShiftAssignment.query.delete()
+        Shift.query.delete()
+        ShiftTemplate.query.delete()
+        PostRoleRequirement.query.delete()
+        SoldierConstraint.query.delete()
+        Post.query.delete()
+        Soldier.query.delete()
+        db.session.flush()
+
+        # Restore soldiers
+        for row in data.get('soldiers', []):
+            db.session.execute(db.text(
+                "INSERT INTO soldiers (id, first_name, last_name, phone, is_active, is_available, "
+                "is_at_home, role, notes, created_at, updated_at) "
+                "VALUES (:id, :first_name, :last_name, :phone, :is_active, :is_available, "
+                ":is_at_home, :role, :notes, :created_at, :updated_at)"
+            ), {**row, 'is_at_home': row.get('is_at_home', False),
+                'created_at': parse_dt(row['created_at']),
+                'updated_at': parse_dt(row.get('updated_at'))})
+
+        # Restore posts
+        for row in data.get('posts', []):
+            db.session.execute(db.text(
+                "INSERT INTO posts (id, name, post_type, description, soldiers_required, "
+                "is_active, created_at, shift_duration_hours, shift_start_time) "
+                "VALUES (:id, :name, :post_type, :description, :soldiers_required, "
+                ":is_active, :created_at, :shift_duration_hours, :shift_start_time)"
+            ), {**row,
+                'created_at': parse_dt(row['created_at']),
+                'shift_duration_hours': row.get('shift_duration_hours', 4),
+                'shift_start_time': parse_time(row.get('shift_start_time', '06:00:00'))})
+
+        # Restore post_role_requirements
+        for row in data.get('post_role_requirements', []):
+            db.session.execute(db.text(
+                "INSERT INTO post_role_requirements (id, post_id, role, count) "
+                "VALUES (:id, :post_id, :role, :count)"
+            ), row)
+
+        # Restore soldier_constraints
+        for row in data.get('soldier_constraints', []):
+            db.session.execute(db.text(
+                "INSERT INTO soldier_constraints (id, soldier_id, constraint_type, start_time, "
+                "end_time, reason, is_recurring, day_of_week, created_at) "
+                "VALUES (:id, :soldier_id, :constraint_type, :start_time, :end_time, "
+                ":reason, :is_recurring, :day_of_week, :created_at)"
+            ), {**row, 'start_time': parse_dt(row['start_time']),
+                'end_time': parse_dt(row['end_time']),
+                'created_at': parse_dt(row['created_at'])})
+
+        # Restore shift_templates
+        for row in data.get('shift_templates', []):
+            db.session.execute(db.text(
+                "INSERT INTO shift_templates (id, post_id, day_of_week, start_hour, end_hour, "
+                "shift_type, is_active) "
+                "VALUES (:id, :post_id, :day_of_week, :start_hour, :end_hour, "
+                ":shift_type, :is_active)"
+            ), {**row, 'start_hour': parse_time(row['start_hour']),
+                'end_hour': parse_time(row['end_hour'])})
+
+        # Restore shifts (first pass without source_shift_id)
+        for row in data.get('shifts', []):
+            db.session.execute(db.text(
+                "INSERT INTO shifts (id, post_id, shift_type, start_time, end_time, date, "
+                "is_locked, notes, created_at, source_shift_id) "
+                "VALUES (:id, :post_id, :shift_type, :start_time, :end_time, :date, "
+                ":is_locked, :notes, :created_at, NULL)"
+            ), {**row, 'start_time': parse_dt(row['start_time']),
+                'end_time': parse_dt(row['end_time']),
+                'date': parse_date(row['date']),
+                'created_at': parse_dt(row['created_at'])})
+        # Second pass: set source_shift_id
+        for row in data.get('shifts', []):
+            if row.get('source_shift_id'):
+                db.session.execute(db.text(
+                    "UPDATE shifts SET source_shift_id = :source_shift_id WHERE id = :id"
+                ), {'id': row['id'], 'source_shift_id': row['source_shift_id']})
+
+        # Restore shift_assignments
+        for row in data.get('shift_assignments', []):
+            db.session.execute(db.text(
+                "INSERT INTO shift_assignments (id, shift_id, soldier_id, assigned_by, "
+                "assigned_at, status) "
+                "VALUES (:id, :shift_id, :soldier_id, :assigned_by, :assigned_at, :status)"
+            ), {**row, 'assigned_at': parse_dt(row['assigned_at'])})
+
+        db.session.commit()
+        return json.loads(snapshot.record_counts)
+
+    def get_counts(self) -> dict:
+        """Parse record_counts JSON."""
+        return json.loads(self.record_counts) if self.record_counts else {}
+
+    def __repr__(self):
+        return f'<DbSnapshot {self.id} "{self.name}">'

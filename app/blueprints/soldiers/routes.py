@@ -5,7 +5,7 @@ from app.extensions import db
 from app.models.soldier import Soldier, SoldierConstraint
 from app.models.assignment import ShiftAssignment
 from app.models.shift import Shift
-from datetime import datetime, date
+from datetime import datetime, date, timedelta, time
 
 
 @soldiers_bp.before_request
@@ -18,7 +18,15 @@ def require_admin():
 @soldiers_bp.route('/')
 def list_soldiers():
     soldiers = Soldier.query.filter_by(is_active=True).order_by(Soldier.last_name).all()
-    return render_template('soldiers/list.html', soldiers=soldiers)
+    now = datetime.now()
+    # Build set of soldier IDs that have active or future blocks
+    blocked_ids = set()
+    for s in soldiers:
+        for c in s.constraints:
+            if c.constraint_type == 'unavailable' and (c.end_time > now or c.is_recurring):
+                blocked_ids.add(s.id)
+                break
+    return render_template('soldiers/list.html', soldiers=soldiers, blocked_ids=blocked_ids)
 
 
 @soldiers_bp.route('/new', methods=['GET', 'POST'])
@@ -41,7 +49,22 @@ def new_soldier():
 @soldiers_bp.route('/<int:soldier_id>')
 def detail(soldier_id):
     soldier = Soldier.query.get_or_404(soldier_id)
-    return render_template('soldiers/detail.html', soldier=soldier)
+    now = datetime.now()
+    # Split constraints into future/active and past
+    active_constraints = []
+    past_constraints = []
+    for c in soldier.constraints:
+        if c.end_time > now or c.is_recurring:
+            active_constraints.append(c)
+        else:
+            past_constraints.append(c)
+    # Sort: active by start_time ascending, past by end_time descending
+    active_constraints.sort(key=lambda c: c.start_time)
+    past_constraints.sort(key=lambda c: c.end_time, reverse=True)
+    return render_template('soldiers/detail.html', soldier=soldier,
+                           now=now,
+                           active_constraints=active_constraints,
+                           past_constraints=past_constraints)
 
 
 @soldiers_bp.route('/<int:soldier_id>/edit', methods=['GET', 'POST'])
@@ -74,6 +97,45 @@ def delete_soldier(soldier_id):
     db.session.commit()
     flash(f'החייל הוסר ו-{len(all_assignments)} שיבוצים בוטלו', 'success')
     return redirect(url_for('soldiers.list_soldiers'))
+
+
+@soldiers_bp.route('/<int:soldier_id>/quick-block', methods=['POST'])
+def quick_block(soldier_id):
+    """Quick block a soldier for a date/time range."""
+    soldier = Soldier.query.get_or_404(soldier_id)
+    start_str = request.form.get('block_start')
+    end_str = request.form.get('block_end')
+    reason = request.form.get('reason', '')
+
+    if not start_str or not end_str:
+        flash('יש לבחור תאריך התחלה וסיום', 'error')
+        return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
+
+    start_time = datetime.fromisoformat(start_str)
+    end_time = datetime.fromisoformat(end_str)
+
+    if end_time <= start_time:
+        flash('זמן סיום חייב להיות אחרי זמן התחלה', 'error')
+        return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
+
+    constraint = SoldierConstraint(
+        soldier_id=soldier.id,
+        constraint_type='unavailable',
+        start_time=start_time,
+        end_time=end_time,
+        reason=reason,
+        is_recurring=False,
+    )
+    db.session.add(constraint)
+    db.session.commit()
+
+    # Build descriptive flash message
+    if start_time.time() == time(0, 0) and end_time.time() == time(23, 59):
+        days = (end_time.date() - start_time.date()).days + 1
+        flash(f'החייל חסום ל-{days} ימים ({start_time.strftime("%d/%m")} - {end_time.strftime("%d/%m")})', 'success')
+    else:
+        flash(f'החייל חסום מ-{start_time.strftime("%d/%m %H:%M")} עד {end_time.strftime("%d/%m %H:%M")}', 'success')
+    return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
 
 
 @soldiers_bp.route('/<int:soldier_id>/constraints/new', methods=['POST'])

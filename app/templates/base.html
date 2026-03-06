@@ -20,7 +20,7 @@
             {% if current_user.is_authenticated and current_user.is_admin %}
             <li><a href="{{ url_for('soldiers.list_soldiers') }}" {% if request.blueprint == 'soldiers' %}class="active"{% endif %}>חיילים</a></li>
             <li><a href="{{ url_for('posts.list_posts') }}" {% if request.blueprint == 'posts' %}class="active"{% endif %}>עמדות</a></li>
-            <li><a href="{{ url_for('shifts.list_templates') }}" {% if request.blueprint == 'shifts' %}class="active"{% endif %}>תבניות</a></li>
+            <li><a href="{{ url_for('snapshots.list_snapshots') }}" {% if request.blueprint == 'snapshots' %}class="active"{% endif %}>גיבויים</a></li>
             {% endif %}
             {% if current_user.is_authenticated %}
             <li><a href="{{ url_for('analytics.overview') }}" {% if request.blueprint == 'analytics' %}class="active"{% endif %}>אנליטיקה</a></li>

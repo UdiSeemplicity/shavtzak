@@ -15,6 +15,7 @@
                 {% if soldier.role == 'commander' %}מפקד
                 {% elif soldier.role == 'officer' %}קצין
                 {% elif soldier.role == 'driver' %}נהג
+                {% elif soldier.role == 'sambatz' %}סמבץ
                 {% else %}חייל{% endif %}
             </span>
         </div>
@@ -49,92 +50,177 @@
     {% endif %}
 </div>
 
-<h2>אילוצים וזמינות</h2>
+{# ── Quick Block Section ── #}
+<h2>חסימה לתאריך עתידי</h2>
+<div class="quick-block-card">
+    <p class="quick-block-desc">חסום את החייל לתקופה מסוימת - המערכת לא תשבץ אותו במשמרות בתקופה זו</p>
+    <form method="POST" action="{{ url_for('soldiers.quick_block', soldier_id=soldier.id) }}" class="quick-block-form">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="block_start">מתאריך ושעה</label>
+                <input type="datetime-local" id="block_start" name="block_start" required>
+            </div>
+            <div class="form-group">
+                <label for="block_end">עד תאריך ושעה</label>
+                <input type="datetime-local" id="block_end" name="block_end" required>
+            </div>
+            <div class="form-group">
+                <label for="block_reason">סיבה (אופציונלי)</label>
+                <input type="text" id="block_reason" name="reason" placeholder="למשל: יום חופש, רופא...">
+            </div>
+        </div>
+        <div class="quick-block-actions">
+            <button type="submit" class="btn btn-warning">חסום חייל</button>
+            <label class="full-day-toggle">
+                <input type="checkbox" id="full_day" checked> יום שלם
+            </label>
+            <button type="button" class="btn btn-sm" onclick="setBlockToday()">היום</button>
+            <button type="button" class="btn btn-sm" onclick="setBlockTomorrow()">מחר</button>
+            <button type="button" class="btn btn-sm" onclick="setBlockWeek()">שבוע</button>
+        </div>
+    </form>
+</div>
 
-{% if soldier.constraints %}
-<table class="data-table">
-    <thead>
-        <tr>
-            <th>סוג</th>
-            <th>מ-</th>
-            <th>עד</th>
-            <th>סיבה</th>
-            <th>חוזר</th>
-            <th>פעולות</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for c in soldier.constraints %}
-        <tr>
-            <td>
-                {% if c.constraint_type == 'unavailable' %}לא זמין
+{# ── Active / Future Constraints ── #}
+<h2>חסימות פעילות ועתידיות</h2>
+
+{% if active_constraints %}
+<div class="constraint-cards">
+    {% for c in active_constraints %}
+    <div class="constraint-card {% if c.start_time <= now and c.end_time > now %}constraint-active{% elif c.start_time > now %}constraint-future{% endif %} {% if c.is_recurring %}constraint-recurring{% endif %}">
+        <div class="constraint-header">
+            <span class="constraint-type-badge
+                {% if c.constraint_type == 'unavailable' %}badge-block
+                {% elif c.constraint_type == 'preference_no' %}badge-pref-no
+                {% else %}badge-pref-yes{% endif %}">
+                {% if c.constraint_type == 'unavailable' %}חסום
                 {% elif c.constraint_type == 'preference_no' %}מעדיף לא
                 {% else %}מעדיף כן{% endif %}
-            </td>
-            <td>{{ c.start_time.strftime('%d/%m/%Y %H:%M') }}</td>
-            <td>{{ c.end_time.strftime('%d/%m/%Y %H:%M') }}</td>
-            <td>{{ c.reason or '-' }}</td>
-            <td>{{ 'כן' if c.is_recurring else 'לא' }}</td>
-            <td>
-                <form method="POST" action="{{ url_for('soldiers.delete_constraint', soldier_id=soldier.id, constraint_id=c.id) }}" class="inline-form">
-                    <button type="submit" class="btn btn-sm btn-danger">הסר</button>
-                </form>
-            </td>
-        </tr>
-        {% endfor %}
-    </tbody>
-</table>
+            </span>
+            {% if c.is_recurring %}
+            <span class="constraint-recurring-badge">חוזר שבועי</span>
+            {% elif c.start_time <= now and c.end_time > now %}
+            <span class="constraint-now-badge">פעיל עכשיו</span>
+            {% endif %}
+        </div>
+        <div class="constraint-dates">
+            {% if c.is_recurring %}
+                {% set days = ['שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת', 'ראשון'] %}
+                כל יום {{ days[c.day_of_week] if c.day_of_week is not none else '?' }}
+                {{ c.start_time.strftime('%H:%M') }} - {{ c.end_time.strftime('%H:%M') }}
+            {% else %}
+                {% if c.start_time.strftime('%H:%M') == '00:00' and c.end_time.strftime('%H:%M') == '23:59' %}
+                    {# Full day block - show dates only #}
+                    {% if c.start_time.date() == c.end_time.date() %}
+                        {{ c.start_time.strftime('%d/%m/%Y') }} (יום שלם)
+                    {% else %}
+                        {{ c.start_time.strftime('%d/%m/%Y') }} - {{ c.end_time.strftime('%d/%m/%Y') }}
+                    {% endif %}
+                {% else %}
+                    {{ c.start_time.strftime('%d/%m/%Y %H:%M') }} - {{ c.end_time.strftime('%d/%m/%Y %H:%M') }}
+                {% endif %}
+            {% endif %}
+        </div>
+        {% if c.reason %}
+        <div class="constraint-reason">{{ c.reason }}</div>
+        {% endif %}
+        <form method="POST" action="{{ url_for('soldiers.delete_constraint', soldier_id=soldier.id, constraint_id=c.id) }}" class="constraint-delete">
+            <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm('להסיר את החסימה?')">הסר</button>
+        </form>
+    </div>
+    {% endfor %}
+</div>
 {% else %}
-<p class="empty-state">אין אילוצים מוגדרים</p>
+<p class="empty-state">אין חסימות פעילות</p>
 {% endif %}
 
-<h3>הוסף אילוץ</h3>
-<form method="POST" action="{{ url_for('soldiers.add_constraint', soldier_id=soldier.id) }}" class="form-card">
-    <div class="form-row">
-        <div class="form-group">
-            <label for="constraint_type">סוג</label>
-            <select id="constraint_type" name="constraint_type" required>
-                <option value="unavailable">לא זמין</option>
-                <option value="preference_no">מעדיף לא</option>
-                <option value="preference_yes">מעדיף כן</option>
-            </select>
+{# ── Advanced Constraint Form (collapsible) ── #}
+<details class="advanced-constraint">
+    <summary class="btn btn-sm">אילוץ מתקדם (חוזר / העדפה)</summary>
+    <form method="POST" action="{{ url_for('soldiers.add_constraint', soldier_id=soldier.id) }}" class="form-card" style="margin-top: 0.75rem;">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="constraint_type">סוג</label>
+                <select id="constraint_type" name="constraint_type" required>
+                    <option value="unavailable">לא זמין</option>
+                    <option value="preference_no">מעדיף לא</option>
+                    <option value="preference_yes">מעדיף כן</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="reason">סיבה</label>
+                <input type="text" id="reason" name="reason">
+            </div>
         </div>
-        <div class="form-group">
-            <label for="reason">סיבה</label>
-            <input type="text" id="reason" name="reason">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="start_time">מ-</label>
+                <input type="datetime-local" id="start_time" name="start_time" required>
+            </div>
+            <div class="form-group">
+                <label for="end_time">עד</label>
+                <input type="datetime-local" id="end_time" name="end_time" required>
+            </div>
         </div>
-    </div>
-    <div class="form-row">
-        <div class="form-group">
-            <label for="start_time">מ-</label>
-            <input type="datetime-local" id="start_time" name="start_time" required>
+        <div class="form-row">
+            <div class="form-group">
+                <label>
+                    <input type="checkbox" name="is_recurring" id="is_recurring"> אילוץ חוזר שבועי
+                </label>
+            </div>
+            <div class="form-group" id="day-of-week-group" style="display:none">
+                <label for="day_of_week">יום בשבוע</label>
+                <select id="day_of_week" name="day_of_week">
+                    <option value="6">ראשון</option>
+                    <option value="0">שני</option>
+                    <option value="1">שלישי</option>
+                    <option value="2">רביעי</option>
+                    <option value="3">חמישי</option>
+                    <option value="4">שישי</option>
+                    <option value="5">שבת</option>
+                </select>
+            </div>
         </div>
-        <div class="form-group">
-            <label for="end_time">עד</label>
-            <input type="datetime-local" id="end_time" name="end_time" required>
-        </div>
-    </div>
-    <div class="form-row">
-        <div class="form-group">
-            <label>
-                <input type="checkbox" name="is_recurring" id="is_recurring"> אילוץ חוזר שבועי
-            </label>
-        </div>
-        <div class="form-group" id="day-of-week-group" style="display:none">
-            <label for="day_of_week">יום בשבוע</label>
-            <select id="day_of_week" name="day_of_week">
-                <option value="6">ראשון</option>
-                <option value="0">שני</option>
-                <option value="1">שלישי</option>
-                <option value="2">רביעי</option>
-                <option value="3">חמישי</option>
-                <option value="4">שישי</option>
-                <option value="5">שבת</option>
-            </select>
-        </div>
-    </div>
-    <button type="submit" class="btn btn-primary">הוסף אילוץ</button>
-</form>
+        <button type="submit" class="btn btn-primary">הוסף אילוץ</button>
+    </form>
+</details>
+
+{# ── Past Constraints (collapsible) ── #}
+{% if past_constraints %}
+<details class="past-constraints-section">
+    <summary class="past-constraints-toggle">חסימות שעברו ({{ past_constraints|length }})</summary>
+    <table class="data-table" style="margin-top: 0.5rem;">
+        <thead>
+            <tr>
+                <th>סוג</th>
+                <th>מ-</th>
+                <th>עד</th>
+                <th>סיבה</th>
+                <th>פעולות</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for c in past_constraints %}
+            <tr style="opacity: 0.6;">
+                <td>
+                    {% if c.constraint_type == 'unavailable' %}לא זמין
+                    {% elif c.constraint_type == 'preference_no' %}מעדיף לא
+                    {% else %}מעדיף כן{% endif %}
+                </td>
+                <td>{{ c.start_time.strftime('%d/%m/%Y %H:%M') }}</td>
+                <td>{{ c.end_time.strftime('%d/%m/%Y %H:%M') }}</td>
+                <td>{{ c.reason or '-' }}</td>
+                <td>
+                    <form method="POST" action="{{ url_for('soldiers.delete_constraint', soldier_id=soldier.id, constraint_id=c.id) }}" class="inline-form">
+                        <button type="submit" class="btn btn-sm btn-danger">הסר</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</details>
+{% endif %}
 
 <h2>היסטוריית משמרות</h2>
 {% set recent_assignments = soldier.assignments | selectattr('status', 'equalto', 'assigned') | list %}
@@ -168,8 +254,95 @@
 
 {% block extra_js %}
 <script>
+// Recurring constraint toggle
 document.getElementById('is_recurring').addEventListener('change', function() {
     document.getElementById('day-of-week-group').style.display = this.checked ? '' : 'none';
 });
+
+// Full day checkbox toggle
+const fullDayCheckbox = document.getElementById('full_day');
+const blockStart = document.getElementById('block_start');
+const blockEnd = document.getElementById('block_end');
+
+function formatDate(d) {
+    return d.getFullYear() + '-' +
+        String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0');
+}
+
+function setFullDay(dateStr) {
+    blockStart.value = dateStr + 'T00:00';
+    blockEnd.value = dateStr + 'T23:59';
+}
+
+function setFullDayRange(startStr, endStr) {
+    blockStart.value = startStr + 'T00:00';
+    blockEnd.value = endStr + 'T23:59';
+}
+
+// When full-day is toggled, adjust times
+fullDayCheckbox.addEventListener('change', function() {
+    if (this.checked && blockStart.value) {
+        const startDate = blockStart.value.split('T')[0];
+        const endDate = blockEnd.value ? blockEnd.value.split('T')[0] : startDate;
+        setFullDayRange(startDate, endDate);
+    }
+});
+
+// When start date changes and full-day is checked, auto-set times
+blockStart.addEventListener('change', function() {
+    if (fullDayCheckbox.checked && this.value) {
+        const dateStr = this.value.split('T')[0];
+        this.value = dateStr + 'T00:00';
+        if (!blockEnd.value) {
+            blockEnd.value = dateStr + 'T23:59';
+        }
+    }
+});
+
+blockEnd.addEventListener('change', function() {
+    if (fullDayCheckbox.checked && this.value) {
+        const dateStr = this.value.split('T')[0];
+        this.value = dateStr + 'T23:59';
+    }
+});
+
+// Quick block helpers
+function setBlockToday() {
+    const today = formatDate(new Date());
+    if (fullDayCheckbox.checked) {
+        setFullDay(today);
+    } else {
+        blockStart.value = today + 'T00:00';
+        blockEnd.value = today + 'T23:59';
+    }
+}
+
+function setBlockTomorrow() {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const dateStr = formatDate(tomorrow);
+    if (fullDayCheckbox.checked) {
+        setFullDay(dateStr);
+    } else {
+        blockStart.value = dateStr + 'T00:00';
+        blockEnd.value = dateStr + 'T23:59';
+    }
+}
+
+function setBlockWeek() {
+    const start = new Date();
+    start.setDate(start.getDate() + 1);
+    const end = new Date();
+    end.setDate(end.getDate() + 7);
+    const startStr = formatDate(start);
+    const endStr = formatDate(end);
+    if (fullDayCheckbox.checked) {
+        setFullDayRange(startStr, endStr);
+    } else {
+        blockStart.value = startStr + 'T00:00';
+        blockEnd.value = endStr + 'T23:59';
+    }
+}
 </script>
 {% endblock %}

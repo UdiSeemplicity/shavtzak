@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}גיבויים - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>גיבויי מסד נתונים</h1>
+</div>
+
+{# ── Create Snapshot Form ── #}
+<div class="snapshot-create-card">
+    <h3>צור גיבוי חדש</h3>
+    <p class="snapshot-desc">שמור את המצב הנוכחי של כל הנתונים - חיילים, עמדות, משמרות ושיבוצים</p>
+    <form method="POST" action="{{ url_for('snapshots.create_snapshot') }}" class="snapshot-create-form">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="snap_name">שם הגיבוי</label>
+                <input type="text" id="snap_name" name="name" required
+                       placeholder="למשל: לפני שינוי עמדות, גיבוי שבועי...">
+            </div>
+            <div class="form-group">
+                <label for="snap_desc">תיאור (אופציונלי)</label>
+                <input type="text" id="snap_desc" name="description"
+                       placeholder="הערה קצרה על הגיבוי">
+            </div>
+        </div>
+        <button type="submit" class="btn btn-primary">צור גיבוי</button>
+    </form>
+</div>
+
+{# ── Snapshot List ── #}
+<h2>גיבויים קיימים</h2>
+
+{% if snapshots %}
+<div class="snapshot-list">
+    {% for snap in snapshots %}
+    {% set counts = snap.get_counts() %}
+    <div class="snapshot-card">
+        <div class="snapshot-info">
+            <div class="snapshot-name">{{ snap.name }}</div>
+            <div class="snapshot-meta">
+                {{ snap.created_at.strftime('%d/%m/%Y %H:%M') }}
+                {% if snap.description %}
+                    &mdash; {{ snap.description }}
+                {% endif %}
+            </div>
+            <div class="snapshot-counts">
+                {% if counts.get('soldiers', 0) > 0 %}
+                <span class="count-badge">{{ counts.soldiers }} חיילים</span>
+                {% endif %}
+                {% if counts.get('posts', 0) > 0 %}
+                <span class="count-badge">{{ counts.posts }} עמדות</span>
+                {% endif %}
+                {% if counts.get('shifts', 0) > 0 %}
+                <span class="count-badge">{{ counts.shifts }} משמרות</span>
+                {% endif %}
+                {% if counts.get('shift_assignments', 0) > 0 %}
+                <span class="count-badge">{{ counts.shift_assignments }} שיבוצים</span>
+                {% endif %}
+                {% if counts.get('soldier_constraints', 0) > 0 %}
+                <span class="count-badge">{{ counts.soldier_constraints }} אילוצים</span>
+                {% endif %}
+            </div>
+        </div>
+        <div class="snapshot-actions">
+            <form method="POST" action="{{ url_for('snapshots.restore_snapshot', snapshot_id=snap.id) }}" class="inline-form">
+                <button type="submit" class="btn btn-warning btn-sm"
+                        onclick="return confirm('לשחזר את הגיבוי &quot;{{ snap.name }}&quot;?\n\nפעולה זו תחליף את כל הנתונים הנוכחיים!\nמומלץ ליצור גיבוי חדש לפני.')">
+                    שחזר
+                </button>
+            </form>
+            <a href="{{ url_for('snapshots.download_snapshot', snapshot_id=snap.id) }}" class="btn btn-sm">
+                הורד
+            </a>
+            <form method="POST" action="{{ url_for('snapshots.delete_snapshot', snapshot_id=snap.id) }}" class="inline-form">
+                <button type="submit" class="btn btn-danger btn-sm"
+                        onclick="return confirm('למחוק את הגיבוי &quot;{{ snap.name }}&quot;?')">
+                    מחק
+                </button>
+            </form>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<p class="empty-state">אין גיבויים. צור גיבוי ראשון למעלה.</p>
+{% endif %}
+{% endblock %}

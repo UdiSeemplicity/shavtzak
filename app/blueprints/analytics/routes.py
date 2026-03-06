@@ -7,7 +7,6 @@ from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
 from app.models.post import Post
 from datetime import datetime, timedelta
-from sqlalchemy import func
 
 
 @analytics_bp.before_request
@@ -28,7 +27,6 @@ def overview():
         date_from = datetime.now() - timedelta(days=days)
 
     soldiers = Soldier.query.filter_by(is_active=True).order_by(Soldier.last_name).all()
-    posts = Post.query.filter_by(is_active=True).order_by(Post.name).all()
 
     # Build stats per soldier
     soldier_stats = []
@@ -83,6 +81,12 @@ def overview():
     # Sort by total hours desc
     soldier_stats.sort(key=lambda x: x['total_hours'], reverse=True)
 
+    # Pre-compute bar width percentages
+    max_hours = soldier_stats[0]['total_hours'] if soldier_stats and soldier_stats[0]['total_hours'] > 0 else 1
+    for ss in soldier_stats:
+        pct = ss['total_hours'] / max_hours * 100
+        ss['bar_pct'] = round(min(pct, 100))
+
     # Summary totals
     total_all_hours = sum(s['total_hours'] for s in soldier_stats)
     total_all_shifts = sum(s['total_shifts'] for s in soldier_stats)
@@ -92,16 +96,23 @@ def overview():
     at_home_count = sum(1 for s in soldiers if s.is_at_home)
     unavailable_count = sum(1 for s in soldiers if not s.is_available)
 
-    # Post distribution – sorted list of (name, hours)
+    # Post distribution – sorted list of (name, hours, bar_pct)
     post_stats_dict = {}
     for ss in soldier_stats:
         for pname, hrs in ss['post_hours'].items():
             post_stats_dict[pname] = post_stats_dict.get(pname, 0) + hrs
-    post_stats = sorted(
-        [(k, round(v, 1)) for k, v in post_stats_dict.items()],
-        key=lambda x: x[1], reverse=True
-    )
-    max_post_hours = post_stats[0][1] if post_stats else 1
+
+    post_stats = []
+    if post_stats_dict:
+        max_post_hours = max(post_stats_dict.values())
+        if max_post_hours == 0:
+            max_post_hours = 1
+        for k, v in sorted(post_stats_dict.items(), key=lambda x: x[1], reverse=True):
+            post_stats.append({
+                'name': k,
+                'hours': round(v, 1),
+                'bar_pct': round(v / max_post_hours * 100),
+            })
 
     return render_template('analytics/overview.html',
                            soldier_stats=soldier_stats,
@@ -112,7 +123,6 @@ def overview():
                            unavailable_count=unavailable_count,
                            active_count=len(soldiers),
                            post_stats=post_stats,
-                           max_post_hours=max_post_hours,
                            range_param=range_param)
 
 
@@ -142,8 +152,7 @@ def soldier_detail(soldier_id):
     patrol_hours = 0
     standby_hours = 0
     night_count = 0
-    post_hours = {}
-    daily_hours = {}  # date_str -> hours
+    post_hours_dict = {}
     shift_list = []
 
     for a in assignments:
@@ -162,38 +171,53 @@ def soldier_detail(soldier_id):
             night_count += 1
 
         post_name = shift.post.name if shift.post else 'לא ידוע'
-        post_hours[post_name] = post_hours.get(post_name, 0) + duration
-
-        date_str = shift.date.strftime('%d/%m')
-        daily_hours[date_str] = daily_hours.get(date_str, 0) + duration
+        post_hours_dict[post_name] = post_hours_dict.get(post_name, 0) + duration
 
         type_label = 'שמירה' if shift.shift_type == 'guard' else ('סיור' if shift.shift_type == 'patrol' else 'כוננות')
         shift_list.append({
             'date': shift.date.strftime('%d/%m/%Y'),
             'post': post_name,
             'type': type_label,
-            'time': f"{shift.start_time.strftime('%H:%M')} - {shift.end_time.strftime('%H:%M')}",
+            'time': shift.start_time.strftime('%H:%M') + ' - ' + shift.end_time.strftime('%H:%M'),
             'hours': round(duration, 1),
             'is_night': shift.is_night_shift,
             'assigned_by': 'אוטומטי' if a.assigned_by == 'auto' else 'ידני',
         })
 
-    # Sort post hours descending as list of tuples
-    post_hours_sorted = sorted(
-        [(k, round(v, 1)) for k, v in post_hours.items()],
-        key=lambda x: x[1], reverse=True
-    )
-    max_post_h = post_hours_sorted[0][1] if post_hours_sorted else 1
+    total_hours = round(total_hours, 1)
+    guard_hours = round(guard_hours, 1)
+    patrol_hours = round(patrol_hours, 1)
+    standby_hours = round(standby_hours, 1)
+
+    # Type breakdown percentages
+    guard_pct = round(guard_hours / total_hours * 100) if total_hours > 0 else 0
+    patrol_pct = round(patrol_hours / total_hours * 100) if total_hours > 0 else 0
+    standby_pct = round(standby_hours / total_hours * 100) if total_hours > 0 else 0
+
+    # Post hours sorted with bar percentages
+    post_hours = []
+    if post_hours_dict:
+        max_ph = max(post_hours_dict.values())
+        if max_ph == 0:
+            max_ph = 1
+        for k, v in sorted(post_hours_dict.items(), key=lambda x: x[1], reverse=True):
+            post_hours.append({
+                'name': k,
+                'hours': round(v, 1),
+                'bar_pct': round(v / max_ph * 100),
+            })
 
     return render_template('analytics/soldier_detail.html',
                            soldier=soldier,
-                           total_hours=round(total_hours, 1),
+                           total_hours=total_hours,
                            total_shifts=len(assignments),
-                           guard_hours=round(guard_hours, 1),
-                           patrol_hours=round(patrol_hours, 1),
-                           standby_hours=round(standby_hours, 1),
+                           guard_hours=guard_hours,
+                           patrol_hours=patrol_hours,
+                           standby_hours=standby_hours,
+                           guard_pct=guard_pct,
+                           patrol_pct=patrol_pct,
+                           standby_pct=standby_pct,
                            night_count=night_count,
-                           post_hours=post_hours_sorted,
-                           max_post_h=max_post_h,
+                           post_hours=post_hours,
                            shift_list=shift_list,
                            range_param=range_param)

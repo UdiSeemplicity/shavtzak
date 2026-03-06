@@ -48,6 +48,9 @@
     <span class="legend-item"><span class="legend-color unassigned"></span>לא משובץ</span>
     <span class="legend-item"><span class="legend-color locked"></span>נעול</span>
     <span class="legend-item"><span class="legend-color standby"></span>כוננות</span>
+    <span class="legend-item"><span class="legend-color shift-past"></span>עבר</span>
+    <span class="legend-item"><span class="legend-color shift-active"></span>עכשיו</span>
+    <span class="legend-item"><span class="legend-color shift-future"></span>עתיד</span>
 </div>
 
 <div class="schedule-table-wrapper">
@@ -75,7 +78,7 @@
                 {% set day_shifts = schedule_grid[post.id][day] %}
                 {% if day_shifts %}
                     {% for shift in day_shifts %}
-                    <div class="shift-block {% if shift.shift_type == 'standby' %}standby{% elif shift.assignments | length >= shift.post.total_soldiers_required %}assigned{% elif shift.assignments %}partial{% else %}unassigned{% endif %} {% if shift.is_locked %}locked{% endif %}"
+                    <div class="shift-block {% if shift.shift_type == 'standby' %}standby{% elif shift.assignments | length >= shift.post.total_soldiers_required %}assigned{% elif shift.assignments %}partial{% else %}unassigned{% endif %} {% if shift.is_locked %}locked{% endif %} {% if shift.end_time <= now %}shift-past{% elif shift.start_time <= now and shift.end_time > now %}shift-active{% else %}shift-future{% endif %}"
                          data-shift-id="{{ shift.id }}">
                         {% if current_user.is_admin %}
                         <input type="checkbox" class="shift-checkbox" value="{{ shift.id }}" onclick="event.stopPropagation(); toggleShiftSelection(this)">

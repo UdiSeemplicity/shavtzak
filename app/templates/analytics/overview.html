@@ -49,13 +49,13 @@
 {% if post_stats %}
 <h2>חלוקה לפי עמדות</h2>
 <div class="post-bars">
-    {% for post_name, hours in post_stats %}
+    {% for p in post_stats %}
     <div class="bar-row">
-        <span class="bar-label">{{ post_name }}</span>
+        <span class="bar-label">{{ p.name }}</span>
         <div class="bar-track">
-            <div class="bar-fill" style="width: {{ (hours / max_post_hours * 100) | round }}%"></div>
+            <div class="bar-fill" style="width: {{ p.bar_pct }}%"></div>
         </div>
-        <span class="bar-value">{{ hours }} ש'</span>
+        <span class="bar-value">{{ p.hours }} ש'</span>
     </div>
     {% endfor %}
 </div>
@@ -91,6 +91,7 @@
                 {% if stat.soldier.role == 'driver' %}<span class="role-badge">נהג</span>{% endif %}
                 {% if stat.soldier.role == 'commander' %}<span class="role-badge">מפקד</span>{% endif %}
                 {% if stat.soldier.role == 'officer' %}<span class="role-badge">קצין</span>{% endif %}
+                {% if stat.soldier.role == 'sambatz' %}<span class="role-badge">סמבץ</span>{% endif %}
             </td>
             <td>
                 {% if stat.soldier.is_at_home %}
@@ -107,7 +108,7 @@
                 {% if avg_hours > 0 %}
                 <div class="hours-bar-mini">
                     <div class="hours-bar-fill {% if stat.total_hours > avg_hours * 1.3 %}high{% elif stat.total_hours < avg_hours * 0.7 %}low{% endif %}"
-                         style="width: {{ [stat.total_hours / (soldier_stats[0].total_hours if soldier_stats[0].total_hours > 0 else 1) * 100, 100] | min | round }}%"></div>
+                         style="width: {{ stat.bar_pct }}%"></div>
                 </div>
                 {% endif %}
             </td>

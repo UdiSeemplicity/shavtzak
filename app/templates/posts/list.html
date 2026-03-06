@@ -12,7 +12,7 @@
         <tr>
             <th>שם</th>
             <th>סוג</th>
-            <th>תיאור</th>
+            <th>משמרת</th>
             <th>חיילים נדרשים</th>
             <th>פעולות</th>
         </tr>
@@ -22,7 +22,7 @@
         <tr>
             <td>{{ post.name }}</td>
             <td>{{ 'שמירה' if post.post_type == 'guard' else 'סיור' }}</td>
-            <td>{{ post.description or '-' }}</td>
+            <td>{{ post.shift_duration_hours }} ש' מ-{{ post.shift_start_time.strftime('%H:%M') if post.shift_start_time else '06:00' }}</td>
             <td>
                 {% if post.post_type == 'patrol' and post.role_requirements %}
                     {% for req in post.role_requirements %}

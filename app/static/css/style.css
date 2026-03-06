@@ -544,6 +544,38 @@ a:hover {
     color: #d1d5db;
 }
 
+/* Time-based shift colors */
+.shift-block.shift-past {
+    opacity: 0.5;
+    border-right: 3px solid #9ca3af;
+}
+
+.shift-block.shift-active {
+    border-right: 3px solid #f59e0b;
+    box-shadow: 0 0 6px rgba(245, 158, 11, 0.35);
+}
+
+.shift-block.shift-future {
+    border-right: 3px solid #2563eb;
+}
+
+/* Legend colors for time status */
+.legend-color.shift-past {
+    background: #e5e7eb;
+    border: 1px solid #9ca3af;
+    opacity: 0.5;
+}
+
+.legend-color.shift-active {
+    background: #fef3c7;
+    border: 2px solid #f59e0b;
+}
+
+.legend-color.shift-future {
+    background: #dbeafe;
+    border: 1px solid #2563eb;
+}
+
 .shift-time {
     font-weight: 600;
     font-size: 0.75rem;
@@ -1024,4 +1056,303 @@ h3 {
 .ltr-cell {
     direction: ltr;
     text-align: center;
+}
+
+/* ── Soldier Blocking / Constraints ───────────── */
+
+/* Quick Block Card */
+.quick-block-card {
+    background: white;
+    border-radius: 8px;
+    padding: 1.25rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    border-right: 4px solid #f59e0b;
+    margin-bottom: 1.5rem;
+}
+
+.quick-block-desc {
+    font-size: 0.85rem;
+    color: #6b7280;
+    margin-bottom: 0.75rem;
+}
+
+.quick-block-form .form-row {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 0.5rem;
+}
+
+.quick-block-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.5rem;
+}
+
+.full-day-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.85rem;
+    color: #374151;
+    cursor: pointer;
+    padding: 0.25rem 0.6rem;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    user-select: none;
+}
+
+.full-day-toggle:has(input:checked) {
+    background: #eff6ff;
+    border-color: #2563eb;
+    color: #1d4ed8;
+}
+
+.full-day-toggle input {
+    width: auto;
+    margin: 0;
+}
+
+/* Constraint Cards */
+.constraint-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+}
+
+.constraint-card {
+    background: white;
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    border-right: 3px solid #d1d5db;
+    position: relative;
+}
+
+.constraint-card.constraint-active {
+    border-right-color: #f59e0b;
+    background: #fffbeb;
+}
+
+.constraint-card.constraint-future {
+    border-right-color: #3b82f6;
+    background: #eff6ff;
+}
+
+.constraint-card.constraint-recurring {
+    border-right-color: #8b5cf6;
+    background: #f5f3ff;
+}
+
+.constraint-header {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.constraint-type-badge {
+    display: inline-block;
+    padding: 0.15rem 0.6rem;
+    border-radius: 12px;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.constraint-type-badge.badge-block {
+    background: #fef2f2;
+    color: #dc2626;
+    border: 1px solid #fecaca;
+}
+
+.constraint-type-badge.badge-pref-no {
+    background: #fff7ed;
+    color: #c2410c;
+    border: 1px solid #fed7aa;
+}
+
+.constraint-type-badge.badge-pref-yes {
+    background: #f0fdf4;
+    color: #15803d;
+    border: 1px solid #bbf7d0;
+}
+
+.constraint-now-badge {
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    background: #f59e0b;
+    color: white;
+    border-radius: 10px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    animation: pulse-badge 2s infinite;
+}
+
+@keyframes pulse-badge {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+}
+
+.constraint-recurring-badge {
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    background: #8b5cf6;
+    color: white;
+    border-radius: 10px;
+    font-size: 0.7rem;
+    font-weight: 600;
+}
+
+.constraint-dates {
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: #374151;
+    flex: 1;
+}
+
+.constraint-reason {
+    font-size: 0.85rem;
+    color: #6b7280;
+    font-style: italic;
+}
+
+.constraint-delete {
+    display: inline;
+    margin-right: auto;
+}
+
+/* Advanced constraint toggle */
+.advanced-constraint {
+    margin: 1rem 0 1.5rem;
+}
+
+.advanced-constraint summary {
+    cursor: pointer;
+    color: #6b7280;
+    font-size: 0.85rem;
+}
+
+/* Past constraints toggle */
+.past-constraints-section {
+    margin: 0.5rem 0 1.5rem;
+}
+
+.past-constraints-toggle {
+    cursor: pointer;
+    color: #6b7280;
+    font-size: 0.85rem;
+    margin-bottom: 0.5rem;
+}
+
+/* Block indicator on soldiers list */
+.block-indicator {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    background: #f59e0b;
+    border-radius: 50%;
+    margin-right: 0.4rem;
+    vertical-align: middle;
+    title: "חסום";
+}
+
+.block-badge {
+    display: inline-block;
+    padding: 0.1rem 0.4rem;
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fde68a;
+    border-radius: 10px;
+    font-size: 0.7rem;
+    font-weight: 500;
+    margin-right: 0.3rem;
+}
+
+/* ── Database Snapshots ──────────────────────── */
+
+.snapshot-create-card {
+    background: white;
+    border-radius: 8px;
+    padding: 1.25rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    border-right: 4px solid #2563eb;
+    margin-bottom: 1.5rem;
+}
+
+.snapshot-create-card h3 {
+    margin: 0 0 0.25rem;
+}
+
+.snapshot-desc {
+    font-size: 0.85rem;
+    color: #6b7280;
+    margin-bottom: 0.75rem;
+}
+
+.snapshot-create-form .form-row {
+    margin-bottom: 0.5rem;
+}
+
+.snapshot-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.snapshot-card {
+    background: white;
+    border-radius: 8px;
+    padding: 1rem 1.25rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    border-right: 3px solid #16a34a;
+}
+
+.snapshot-info {
+    flex: 1;
+    min-width: 200px;
+}
+
+.snapshot-name {
+    font-weight: 600;
+    font-size: 1rem;
+    color: #1a1a2e;
+}
+
+.snapshot-meta {
+    font-size: 0.8rem;
+    color: #6b7280;
+    margin-top: 0.15rem;
+}
+
+.snapshot-counts {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    margin-top: 0.4rem;
+}
+
+.count-badge {
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    background: #f1f5f9;
+    color: #475569;
+    border-radius: 10px;
+    font-size: 0.7rem;
+    font-weight: 500;
+}
+
+.snapshot-actions {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    flex-shrink: 0;
 }

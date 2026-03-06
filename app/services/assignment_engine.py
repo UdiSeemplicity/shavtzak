@@ -5,7 +5,7 @@ from app.extensions import db
 from app.models.soldier import Soldier, SoldierConstraint
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
-from app.models.post import REQUIREMENT_ROLE_MAP
+from app.models.post import REQUIREMENT_ROLE_MAP, ROLE_POST_RESTRICTIONS
 
 MINIMUM_REST_HOURS = 8
 HISTORY_WINDOW_DAYS = 30
@@ -374,10 +374,17 @@ def _find_best_candidate(
     """Find the best soldier for a shift based on scoring and optional role filter."""
     candidates = []
 
+    post_name = shift.post.name if shift.post else ''
+
     for soldier in soldiers:
         # Role filter
         if acceptable_roles is not None and soldier.role not in acceptable_roles:
             continue
+        # Post restriction: some roles can only serve at specific posts
+        if soldier.role in ROLE_POST_RESTRICTIONS:
+            allowed_post = ROLE_POST_RESTRICTIONS[soldier.role]
+            if allowed_post not in post_name:
+                continue
         if _is_blocked(soldier.id, shift, blocked):
             continue
         if _has_overlap(soldier.id, shift, assigned_intervals):

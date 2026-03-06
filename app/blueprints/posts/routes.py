@@ -5,6 +5,7 @@ from app.extensions import db
 from app.models.post import Post, PostRoleRequirement, ROLE_LABELS, REQUIREMENT_ROLE_LABELS
 from app.models.shift import Shift, ShiftTemplate
 from app.models.assignment import ShiftAssignment
+from datetime import time
 
 ROLE_KEYS = ('driver', 'commander_officer', 'soldier')
 
@@ -38,6 +39,13 @@ def list_posts():
     return render_template('posts/list.html', posts=posts, role_labels=REQUIREMENT_ROLE_LABELS)
 
 
+def _parse_shift_settings(post):
+    """Parse shift_start_time and shift_duration_hours from form."""
+    start_str = request.form.get('shift_start_time', '06:00')
+    post.shift_start_time = time.fromisoformat(start_str) if start_str else time(6, 0)
+    post.shift_duration_hours = int(request.form.get('shift_duration_hours', 4))
+
+
 @posts_bp.route('/new', methods=['GET', 'POST'])
 def new_post():
     if request.method == 'POST':
@@ -48,6 +56,7 @@ def new_post():
             description=request.form.get('description', ''),
             soldiers_required=int(request.form.get('soldiers_required', 1)),
         )
+        _parse_shift_settings(post)
         db.session.add(post)
         db.session.flush()  # get post.id before adding requirements
 
@@ -67,6 +76,7 @@ def edit_post(post_id):
         post.name = request.form['name']
         post.post_type = request.form['post_type']
         post.description = request.form.get('description', '')
+        _parse_shift_settings(post)
 
         if post.post_type == 'patrol':
             _save_role_requirements(post)

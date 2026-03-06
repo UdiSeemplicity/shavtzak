@@ -61,6 +61,34 @@ def delete_template(template_id):
     return redirect(url_for('shifts.list_templates'))
 
 
+@shifts_bp.route('/templates/<int:template_id>/edit', methods=['POST'])
+def edit_template(template_id):
+    template = ShiftTemplate.query.get_or_404(template_id)
+    start_hour = time.fromisoformat(request.form['start_hour'])
+    end_hour = time.fromisoformat(request.form['end_hour'])
+    apply_all = request.form.get('apply_all_post')
+
+    if apply_all:
+        # Update all active templates for this post with the same shift_type
+        templates = ShiftTemplate.query.filter_by(
+            post_id=template.post_id,
+            shift_type=template.shift_type,
+            is_active=True,
+        ).all()
+        for t in templates:
+            t.start_hour = start_hour
+            t.end_hour = end_hour
+        db.session.commit()
+        flash(f'עודכנו {len(templates)} תבניות של {template.post.name}', 'success')
+    else:
+        template.start_hour = start_hour
+        template.end_hour = end_hour
+        db.session.commit()
+        flash('תבנית עודכנה', 'success')
+
+    return redirect(url_for('shifts.list_templates'))
+
+
 @shifts_bp.route('/<int:shift_id>')
 def shift_detail(shift_id):
     shift = Shift.query.get_or_404(shift_id)

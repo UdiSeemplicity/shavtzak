@@ -9,6 +9,7 @@
         {% if soldier.role == 'driver' %}<span class="role-badge">נהג</span>{% endif %}
         {% if soldier.role == 'commander' %}<span class="role-badge">מפקד</span>{% endif %}
         {% if soldier.role == 'officer' %}<span class="role-badge">קצין</span>{% endif %}
+        {% if soldier.role == 'sambatz' %}<span class="role-badge">סמבץ</span>{% endif %}
     </h1>
     <div class="range-filter">
         <label>טווח זמן:</label>
@@ -44,6 +45,7 @@
                 {% if soldier.role == 'commander' %}מפקד
                 {% elif soldier.role == 'officer' %}קצין
                 {% elif soldier.role == 'driver' %}נהג
+                {% elif soldier.role == 'sambatz' %}סמבץ
                 {% else %}חייל{% endif %}
             </span>
         </div>
@@ -114,13 +116,13 @@
 {% if post_hours %}
 <h2>חלוקה לפי עמדות</h2>
 <div class="post-bars">
-    {% for post_name, hours in post_hours %}
+    {% for p in post_hours %}
     <div class="bar-row">
-        <span class="bar-label">{{ post_name }}</span>
+        <span class="bar-label">{{ p.name }}</span>
         <div class="bar-track">
-            <div class="bar-fill" style="width: {{ (hours / max_post_h * 100) | round }}%"></div>
+            <div class="bar-fill" style="width: {{ p.bar_pct }}%"></div>
         </div>
-        <span class="bar-value">{{ hours }} ש'</span>
+        <span class="bar-value">{{ p.hours }} ש'</span>
     </div>
     {% endfor %}
 </div>
