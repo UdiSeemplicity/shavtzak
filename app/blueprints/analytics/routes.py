@@ -92,13 +92,16 @@ def overview():
     at_home_count = sum(1 for s in soldiers if s.is_at_home)
     unavailable_count = sum(1 for s in soldiers if not s.is_available)
 
-    # Post distribution
-    post_stats = {}
+    # Post distribution – sorted list of (name, hours)
+    post_stats_dict = {}
     for ss in soldier_stats:
         for pname, hrs in ss['post_hours'].items():
-            post_stats[pname] = post_stats.get(pname, 0) + hrs
-    for k in post_stats:
-        post_stats[k] = round(post_stats[k], 1)
+            post_stats_dict[pname] = post_stats_dict.get(pname, 0) + hrs
+    post_stats = sorted(
+        [(k, round(v, 1)) for k, v in post_stats_dict.items()],
+        key=lambda x: x[1], reverse=True
+    )
+    max_post_hours = post_stats[0][1] if post_stats else 1
 
     return render_template('analytics/overview.html',
                            soldier_stats=soldier_stats,
@@ -109,6 +112,7 @@ def overview():
                            unavailable_count=unavailable_count,
                            active_count=len(soldiers),
                            post_stats=post_stats,
+                           max_post_hours=max_post_hours,
                            range_param=range_param)
 
 
@@ -174,9 +178,12 @@ def soldier_detail(soldier_id):
             'assigned_by': 'אוטומטי' if a.assigned_by == 'auto' else 'ידני',
         })
 
-    # Round values
-    for k in post_hours:
-        post_hours[k] = round(post_hours[k], 1)
+    # Sort post hours descending as list of tuples
+    post_hours_sorted = sorted(
+        [(k, round(v, 1)) for k, v in post_hours.items()],
+        key=lambda x: x[1], reverse=True
+    )
+    max_post_h = post_hours_sorted[0][1] if post_hours_sorted else 1
 
     return render_template('analytics/soldier_detail.html',
                            soldier=soldier,
@@ -186,6 +193,7 @@ def soldier_detail(soldier_id):
                            patrol_hours=round(patrol_hours, 1),
                            standby_hours=round(standby_hours, 1),
                            night_count=night_count,
-                           post_hours=post_hours,
+                           post_hours=post_hours_sorted,
+                           max_post_h=max_post_h,
                            shift_list=shift_list,
                            range_param=range_param)

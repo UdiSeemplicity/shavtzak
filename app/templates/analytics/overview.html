@@ -49,8 +49,7 @@
 {% if post_stats %}
 <h2>חלוקה לפי עמדות</h2>
 <div class="post-bars">
-    {% set max_post_hours = post_stats.values() | max if post_stats else 1 %}
-    {% for post_name, hours in post_stats | dictsort(by='value', reverse=True) %}
+    {% for post_name, hours in post_stats %}
     <div class="bar-row">
         <span class="bar-label">{{ post_name }}</span>
         <div class="bar-track">

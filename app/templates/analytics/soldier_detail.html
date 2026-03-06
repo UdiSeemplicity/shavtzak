@@ -114,12 +114,11 @@
 {% if post_hours %}
 <h2>חלוקה לפי עמדות</h2>
 <div class="post-bars">
-    {% set max_h = post_hours.values() | max %}
-    {% for post_name, hours in post_hours | dictsort(by='value', reverse=True) %}
+    {% for post_name, hours in post_hours %}
     <div class="bar-row">
         <span class="bar-label">{{ post_name }}</span>
         <div class="bar-track">
-            <div class="bar-fill" style="width: {{ (hours / max_h * 100) | round }}%"></div>
+            <div class="bar-fill" style="width: {{ (hours / max_post_h * 100) | round }}%"></div>
         </div>
         <span class="bar-value">{{ hours }} ש'</span>
     </div>
