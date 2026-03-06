@@ -15,6 +15,9 @@
             <img src="{{ url_for('static', filename='images/logo.png') }}" alt="מגיני יואב" class="nav-logo">
             <a href="{{ url_for('schedule.weekly_view') }}">שבצ"ק</a>
         </div>
+        <button class="nav-hamburger" aria-label="תפריט">
+            <span></span><span></span><span></span>
+        </button>
         <ul class="nav-links">
             <li><a href="{{ url_for('schedule.weekly_view') }}" {% if request.blueprint == 'schedule' %}class="active"{% endif %}>לוח משמרות</a></li>
             {% if current_user.is_authenticated and current_user.is_admin %}

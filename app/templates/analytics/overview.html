@@ -67,7 +67,7 @@
     <input type="text" id="analytics-search" placeholder="חיפוש לפי שם..." oninput="filterAnalyticsTable(this.value)">
 </div>
 
-<table class="data-table" id="analytics-table">
+<table class="data-table desktop-only" id="analytics-table">
     <thead>
         <tr>
             <th>#</th>
@@ -124,6 +124,41 @@
     </tbody>
 </table>
 
+<!-- Mobile: analytics cards -->
+<div class="mobile-cards" id="analytics-mobile-cards">
+    {% for stat in soldier_stats %}
+    <div class="soldier-card {% if stat.soldier.is_at_home %}at-home-card{% endif %}" data-name="{{ stat.soldier.full_name }}">
+        <div class="soldier-card-header">
+            <span class="soldier-card-name">{{ stat.soldier.full_name }}</span>
+            {% if stat.soldier.role == 'driver' %}<span class="role-badge">נהג</span>{% endif %}
+            {% if stat.soldier.role == 'commander' %}<span class="role-badge">מפקד</span>{% endif %}
+            {% if stat.soldier.role == 'officer' %}<span class="role-badge">קצין</span>{% endif %}
+            {% if stat.soldier.role == 'sambatz' %}<span class="role-badge">סמבץ</span>{% endif %}
+            <span class="soldier-card-role">
+                {% if stat.soldier.is_at_home %}<span class="status-badge home">בבית</span>
+                {% elif not stat.soldier.is_available %}<span class="status-badge unavail">לא זמין</span>
+                {% else %}<span class="status-badge avail">זמין</span>{% endif %}
+            </span>
+        </div>
+        <div class="analytics-card-stats">
+            <div class="analytics-stat"><strong>{{ stat.total_hours }}</strong> שעות</div>
+            <div class="analytics-stat">{{ stat.total_shifts }} משמרות</div>
+            <div class="analytics-stat">{{ stat.night_count }} לילות</div>
+        </div>
+        {% if avg_hours > 0 %}
+        <div class="hours-bar-mini">
+            <div class="hours-bar-fill {% if stat.total_hours > avg_hours * 1.3 %}high{% elif stat.total_hours < avg_hours * 0.7 %}low{% endif %}"
+                 style="width: {{ stat.bar_pct }}%"></div>
+        </div>
+        {% endif %}
+        <div class="analytics-card-breakdown">
+            שמירה {{ stat.guard_hours }} | סיור {{ stat.patrol_hours }} | כוננות {{ stat.standby_hours }}
+        </div>
+        <a href="{{ url_for('analytics.soldier_detail', soldier_id=stat.soldier.id, range=range_param) }}" class="btn btn-sm" style="margin-top:0.5rem">פרטים</a>
+    </div>
+    {% endfor %}
+</div>
+
 {% if not soldier_stats %}
 <p class="empty-state">אין נתונים להצגה</p>
 {% endif %}
@@ -132,11 +167,16 @@
 {% block extra_js %}
 <script>
 function filterAnalyticsTable(query) {
-    const rows = document.querySelectorAll('#analytics-table tbody tr');
     query = query.toLowerCase();
-    rows.forEach(row => {
-        const name = row.cells[1].textContent.toLowerCase();
+    // Desktop table
+    document.querySelectorAll('#analytics-table tbody tr').forEach(function(row) {
+        var name = row.cells[1].textContent.toLowerCase();
         row.style.display = name.includes(query) ? '' : 'none';
+    });
+    // Mobile cards
+    document.querySelectorAll('#analytics-mobile-cards .soldier-card').forEach(function(card) {
+        var name = card.dataset.name.toLowerCase();
+        card.style.display = name.includes(query) ? '' : 'none';
     });
 }
 </script>

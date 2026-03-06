@@ -53,7 +53,58 @@
     <span class="legend-item"><span class="legend-color shift-future"></span>עתיד</span>
 </div>
 
-<div class="schedule-table-wrapper">
+<!-- Mobile: Day tabs + card view -->
+<div class="mobile-schedule">
+    <div class="day-tabs">
+        {% for i in range(7) %}
+        <button class="day-tab {{ 'active' if days[i] == today else '' }} {{ 'today-tab' if days[i] == today else '' }}"
+                data-day-index="{{ i }}"
+                onclick="showDay({{ i }})">
+            <span class="day-tab-name">{{ day_names[i] }}</span>
+            <span class="day-tab-date">{{ days[i].strftime('%d/%m') }}</span>
+        </button>
+        {% endfor %}
+    </div>
+
+    {% for i in range(7) %}
+    <div class="day-panel" id="day-panel-{{ i }}"
+         {% if days[i] != today %}style="display:none"{% endif %}>
+        {% for post in posts %}
+        {% set day_shifts = schedule_grid[post.id][days[i]] %}
+        <div class="mobile-post-card {{ 'guard-card' if post.post_type == 'guard' else 'patrol-card' }}">
+            <div class="mobile-post-header">
+                <span class="mobile-post-name">{{ post.name }}</span>
+                <span class="mobile-post-type">{{ 'שמירה' if post.post_type == 'guard' else 'סיור' }} ({{ post.total_soldiers_required }})</span>
+            </div>
+            {% if day_shifts %}
+                {% for shift in day_shifts %}
+                <div class="mobile-shift-block {% if shift.shift_type == 'standby' %}standby{% elif shift.assignments | length >= shift.post.total_soldiers_required %}assigned{% elif shift.assignments %}partial{% else %}unassigned{% endif %} {% if shift.is_locked %}locked{% endif %} {% if shift.end_time <= now %}shift-past{% elif shift.start_time <= now and shift.end_time > now %}shift-active{% else %}shift-future{% endif %}">
+                    {% if current_user.is_admin %}
+                    <input type="checkbox" class="shift-checkbox" value="{{ shift.id }}" onclick="event.stopPropagation(); toggleShiftSelection(this)">
+                    {% endif %}
+                    <div class="mobile-shift-time">{% if shift.shift_type == 'standby' %}כוננות {% endif %}{{ shift.start_time.strftime('%H:%M') }}-{{ shift.end_time.strftime('%H:%M') }}</div>
+                    <div class="mobile-shift-soldiers">
+                        {% for a in shift.assignments if a.soldier.is_active %}
+                        <span class="mobile-soldier-name">{{ a.soldier.full_name }}</span>
+                        {% endfor %}
+                        {% if shift.assignments | length < shift.post.total_soldiers_required %}
+                        <span class="mobile-shift-empty">חסר שיבוץ</span>
+                        {% endif %}
+                    </div>
+                    <a href="{{ url_for('shifts.shift_detail', shift_id=shift.id) }}" class="mobile-shift-link">פרטים &larr;</a>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div class="mobile-shift-empty-state">אין משמרות</div>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Desktop: Full week table -->
+<div class="schedule-table-wrapper desktop-only">
 <table class="schedule-table">
     <thead>
         <tr>

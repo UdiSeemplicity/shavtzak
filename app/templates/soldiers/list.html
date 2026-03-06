@@ -11,7 +11,7 @@
     <input type="text" id="soldier-search" placeholder="חיפוש לפי שם..." oninput="filterTable(this.value)">
 </div>
 
-<table class="data-table" id="soldiers-table">
+<table class="data-table desktop-only" id="soldiers-table">
     <thead>
         <tr>
             <th>שם</th>
@@ -62,6 +62,45 @@
     </tbody>
 </table>
 
+<!-- Mobile: card layout -->
+<div class="mobile-cards" id="soldiers-mobile-cards">
+    {% for soldier in soldiers %}
+    <div class="soldier-card {% if soldier.is_at_home %}at-home-card{% endif %}" data-name="{{ soldier.full_name }}">
+        <div class="soldier-card-header">
+            <a href="{{ url_for('soldiers.detail', soldier_id=soldier.id) }}" class="soldier-card-name">
+                {{ soldier.full_name }}
+            </a>
+            {% if soldier.id in blocked_ids %}
+            <span class="block-badge">חסום</span>
+            {% endif %}
+            <span class="soldier-card-role">
+                {% if soldier.role == 'commander' %}מפקד
+                {% elif soldier.role == 'officer' %}קצין
+                {% elif soldier.role == 'driver' %}נהג
+                {% elif soldier.role == 'sambatz' %}סמבץ
+                {% else %}חייל{% endif %}
+            </span>
+        </div>
+        {% if soldier.phone %}
+        <div class="soldier-card-phone">
+            <a href="tel:{{ soldier.phone }}">{{ soldier.phone }}</a>
+        </div>
+        {% endif %}
+        <div class="soldier-card-actions">
+            <button class="btn-toggle {% if soldier.is_available %}active{% endif %}"
+                    onclick="toggleAvailability({{ soldier.id }}, this)">
+                {{ 'זמין' if soldier.is_available else 'לא זמין' }}
+            </button>
+            <button class="btn-toggle at-home {% if soldier.is_at_home %}active{% endif %}"
+                    onclick="toggleAtHome({{ soldier.id }}, this)">
+                {{ 'בבית' if soldier.is_at_home else 'בבסיס' }}
+            </button>
+            <a href="{{ url_for('soldiers.edit_soldier', soldier_id=soldier.id) }}" class="btn btn-sm">ערוך</a>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
 {% if not soldiers %}
 <p class="empty-state">אין חיילים רשומים. <a href="{{ url_for('soldiers.new_soldier') }}">הוסף חייל חדש</a></p>
 {% endif %}
@@ -70,11 +109,16 @@
 {% block extra_js %}
 <script>
 function filterTable(query) {
-    const rows = document.querySelectorAll('#soldiers-table tbody tr');
     query = query.toLowerCase();
-    rows.forEach(row => {
-        const name = row.cells[0].textContent.toLowerCase();
+    // Desktop table
+    document.querySelectorAll('#soldiers-table tbody tr').forEach(function(row) {
+        var name = row.cells[0].textContent.toLowerCase();
         row.style.display = name.includes(query) ? '' : 'none';
+    });
+    // Mobile cards
+    document.querySelectorAll('.soldier-card').forEach(function(card) {
+        var name = card.dataset.name.toLowerCase();
+        card.style.display = name.includes(query) ? '' : 'none';
     });
 }
 </script>

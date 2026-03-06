@@ -1,3 +1,30 @@
+// ── Mobile: Hamburger Menu ────────────────────────────────────
+document.addEventListener('DOMContentLoaded', function() {
+    const hamburger = document.querySelector('.nav-hamburger');
+    if (hamburger) {
+        hamburger.addEventListener('click', function() {
+            this.classList.toggle('active');
+            document.querySelector('.nav-links').classList.toggle('open');
+            var navUser = document.querySelector('.nav-user');
+            if (navUser) navUser.classList.toggle('open');
+        });
+    }
+
+    // Auto-scroll to today's day tab on mobile schedule
+    var activeTab = document.querySelector('.day-tab.active');
+    if (activeTab) {
+        activeTab.scrollIntoView({ inline: 'center', behavior: 'instant' });
+    }
+});
+
+// ── Mobile: Day Tab Switching ─────────────────────────────────
+function showDay(index) {
+    document.querySelectorAll('.day-panel').forEach(function(p) { p.style.display = 'none'; });
+    document.getElementById('day-panel-' + index).style.display = 'block';
+    document.querySelectorAll('.day-tab').forEach(function(t) { t.classList.remove('active'); });
+    document.querySelector('[data-day-index="' + index + '"]').classList.add('active');
+}
+
 async function toggleAvailability(soldierId, btn) {
     const resp = await fetch('/api/soldiers/' + soldierId + '/availability', {
         method: 'PATCH',
@@ -14,8 +41,10 @@ async function toggleAtHome(soldierId, btn) {
     const data = await resp.json();
     btn.textContent = data.is_at_home ? 'בבית' : 'בבסיס';
     btn.classList.toggle('active', data.is_at_home);
-    const row = btn.closest('tr');
+    var row = btn.closest('tr');
     if (row) row.classList.toggle('at-home-row', data.is_at_home);
+    var card = btn.closest('.soldier-card');
+    if (card) card.classList.toggle('at-home-card', data.is_at_home);
 }
 
 // Select/deselect all day checkboxes
