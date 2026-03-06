@@ -52,6 +52,8 @@ def register_commands(app):
                 'id': p.id, 'name': p.name, 'post_type': p.post_type,
                 'description': p.description, 'soldiers_required': p.soldiers_required,
                 'is_active': p.is_active, 'created_at': dt(p.created_at),
+                'shift_duration_hours': p.shift_duration_hours,
+                'shift_start_time': dt(p.shift_start_time),
             } for p in Post.query.all()],
 
             'post_role_requirements': [{
@@ -129,9 +131,11 @@ def register_commands(app):
         # Import posts
         for row in data.get('posts', []):
             db.session.execute(db.text(
-                "INSERT INTO posts (id, name, post_type, description, soldiers_required, is_active, created_at) "
-                "VALUES (:id, :name, :post_type, :description, :soldiers_required, :is_active, :created_at)"
-            ), {**row, 'created_at': parse_dt(row['created_at'])})
+                "INSERT INTO posts (id, name, post_type, description, soldiers_required, is_active, created_at, shift_duration_hours, shift_start_time) "
+                "VALUES (:id, :name, :post_type, :description, :soldiers_required, :is_active, :created_at, :shift_duration_hours, :shift_start_time)"
+            ), {**row, 'created_at': parse_dt(row['created_at']),
+                'shift_duration_hours': row.get('shift_duration_hours', 4),
+                'shift_start_time': parse_time(row.get('shift_start_time', '06:00:00'))})
         click.echo(f"  posts: {len(data.get('posts', []))}")
 
         # Import post_role_requirements
