@@ -11,6 +11,7 @@ class Soldier(db.Model):
     phone = db.Column(db.String(20))
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     is_available = db.Column(db.Boolean, nullable=False, default=True)
+    is_at_home = db.Column(db.Boolean, nullable=False, default=False)
     role = db.Column(db.String(20), nullable=False, default='soldier')
     notes = db.Column(db.Text)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))

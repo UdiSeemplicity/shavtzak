@@ -7,6 +7,17 @@ async function toggleAvailability(soldierId, btn) {
     btn.classList.toggle('active', data.is_available);
 }
 
+async function toggleAtHome(soldierId, btn) {
+    const resp = await fetch('/api/soldiers/' + soldierId + '/at-home', {
+        method: 'PATCH',
+    });
+    const data = await resp.json();
+    btn.textContent = data.is_at_home ? 'בבית' : 'בבסיס';
+    btn.classList.toggle('active', data.is_at_home);
+    const row = btn.closest('tr');
+    if (row) row.classList.toggle('at-home-row', data.is_at_home);
+}
+
 // Select/deselect all day checkboxes
 document.addEventListener('DOMContentLoaded', function() {
     const selectAllLink = document.querySelector('.select-all-days');
@@ -28,4 +39,106 @@ async function toggleLock(shiftId, btn) {
     const data = await resp.json();
     btn.textContent = data.is_locked ? 'נעול' : 'פתוח';
     btn.classList.toggle('active', data.is_locked);
+}
+
+
+// ── Bulk Shift Operations ───────────────────────────────────────
+
+const selectedShifts = new Set();
+
+function toggleShiftSelection(checkbox) {
+    const id = parseInt(checkbox.value);
+    const block = checkbox.closest('.shift-block');
+    if (checkbox.checked) {
+        selectedShifts.add(id);
+        block.classList.add('selected');
+    } else {
+        selectedShifts.delete(id);
+        block.classList.remove('selected');
+    }
+    updateBulkToolbar();
+}
+
+function updateBulkToolbar() {
+    const toolbar = document.getElementById('bulk-toolbar');
+    if (!toolbar) return;
+    const count = selectedShifts.size;
+    if (count > 0) {
+        toolbar.classList.add('visible');
+        document.getElementById('bulk-count').textContent = 'נבחרו ' + count + ' משמרות';
+    } else {
+        toolbar.classList.remove('visible');
+    }
+}
+
+function deselectAll() {
+    selectedShifts.clear();
+    document.querySelectorAll('.shift-checkbox').forEach(cb => {
+        cb.checked = false;
+        cb.closest('.shift-block').classList.remove('selected');
+    });
+    updateBulkToolbar();
+}
+
+function getSelectedIds() {
+    return Array.from(selectedShifts);
+}
+
+async function bulkDelete() {
+    const ids = getSelectedIds();
+    if (!confirm('למחוק ' + ids.length + ' משמרות? (כולל כוננויות מקושרות)')) return;
+    await fetch('/api/shifts/bulk', {
+        method: 'DELETE',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({shift_ids: ids})
+    });
+    location.reload();
+}
+
+async function bulkLock(locked) {
+    const ids = getSelectedIds();
+    const msg = locked ? 'לנעול' : 'לשחרר';
+    if (!confirm(msg + ' ' + ids.length + ' משמרות?')) return;
+    await fetch('/api/shifts/bulk/lock', {
+        method: 'PATCH',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({shift_ids: ids, is_locked: locked})
+    });
+    location.reload();
+}
+
+function showTimeModal() {
+    document.getElementById('time-modal').style.display = 'flex';
+}
+
+function hideTimeModal() {
+    document.getElementById('time-modal').style.display = 'none';
+}
+
+async function bulkChangeTimes() {
+    const ids = getSelectedIds();
+    const startTime = document.getElementById('bulk-start-time').value;
+    const endTime = document.getElementById('bulk-end-time').value;
+    if (!startTime || !endTime) {
+        alert('יש להזין שעת התחלה וסיום');
+        return;
+    }
+    if (!confirm('לשנות שעות ל-' + ids.length + ' משמרות?')) return;
+    await fetch('/api/shifts/bulk/times', {
+        method: 'PATCH',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({shift_ids: ids, start_time: startTime, end_time: endTime})
+    });
+    location.reload();
+}
+
+async function bulkClearAssignments() {
+    const ids = getSelectedIds();
+    if (!confirm('להסיר את כל השיבוצים מ-' + ids.length + ' משמרות?')) return;
+    await fetch('/api/shifts/bulk/assignments', {
+        method: 'DELETE',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({shift_ids: ids})
+    });
+    location.reload();
 }

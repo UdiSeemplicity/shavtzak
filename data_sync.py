@@ -37,7 +37,7 @@ def register_commands(app):
             'soldiers': [{
                 'id': s.id, 'first_name': s.first_name, 'last_name': s.last_name,
                 'phone': s.phone, 'is_active': s.is_active, 'is_available': s.is_available,
-                'role': s.role, 'notes': s.notes,
+                'is_at_home': s.is_at_home, 'role': s.role, 'notes': s.notes,
                 'created_at': dt(s.created_at), 'updated_at': dt(s.updated_at),
             } for s in Soldier.query.all()],
 
@@ -120,9 +120,10 @@ def register_commands(app):
         # Import soldiers
         for row in data.get('soldiers', []):
             db.session.execute(db.text(
-                "INSERT INTO soldiers (id, first_name, last_name, phone, is_active, is_available, role, notes, created_at, updated_at) "
-                "VALUES (:id, :first_name, :last_name, :phone, :is_active, :is_available, :role, :notes, :created_at, :updated_at)"
-            ), {**row, 'created_at': parse_dt(row['created_at']), 'updated_at': parse_dt(row['updated_at'])})
+                "INSERT INTO soldiers (id, first_name, last_name, phone, is_active, is_available, is_at_home, role, notes, created_at, updated_at) "
+                "VALUES (:id, :first_name, :last_name, :phone, :is_active, :is_available, :is_at_home, :role, :notes, :created_at, :updated_at)"
+            ), {**row, 'is_at_home': row.get('is_at_home', False),
+                'created_at': parse_dt(row['created_at']), 'updated_at': parse_dt(row['updated_at'])})
         click.echo(f"  soldiers: {len(data.get('soldiers', []))}")
 
         # Import posts

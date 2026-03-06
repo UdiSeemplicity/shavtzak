@@ -119,7 +119,7 @@ def assign_week(week_start: date) -> AssignmentResult:
         x[0].start_time,                  # chronological within type
     ))
 
-    soldiers = Soldier.query.filter_by(is_active=True, is_available=True).all()
+    soldiers = Soldier.query.filter_by(is_active=True, is_available=True, is_at_home=False).all()
 
     # Build history (exclude standby from workload counting)
     history = _build_history(soldiers, week_start)

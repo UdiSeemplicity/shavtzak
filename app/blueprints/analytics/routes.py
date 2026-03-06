@@ -1,0 +1,191 @@
+from flask import render_template, request
+from flask_login import login_required
+from app.blueprints.analytics import analytics_bp
+from app.extensions import db
+from app.models.soldier import Soldier
+from app.models.shift import Shift
+from app.models.assignment import ShiftAssignment
+from app.models.post import Post
+from datetime import datetime, timedelta
+from sqlalchemy import func
+
+
+@analytics_bp.before_request
+@login_required
+def require_login():
+    pass
+
+
+@analytics_bp.route('/')
+def overview():
+    """Main analytics dashboard with soldier stats."""
+    # Date range filter
+    range_param = request.args.get('range', '30')  # days
+    if range_param == 'all':
+        date_from = None
+    else:
+        days = int(range_param)
+        date_from = datetime.now() - timedelta(days=days)
+
+    soldiers = Soldier.query.filter_by(is_active=True).order_by(Soldier.last_name).all()
+    posts = Post.query.filter_by(is_active=True).order_by(Post.name).all()
+
+    # Build stats per soldier
+    soldier_stats = []
+    for s in soldiers:
+        query = db.session.query(ShiftAssignment).join(Shift).filter(
+            ShiftAssignment.soldier_id == s.id,
+            ShiftAssignment.status == 'assigned',
+        )
+        if date_from:
+            query = query.filter(Shift.start_time >= date_from)
+
+        assignments = query.all()
+
+        total_hours = 0
+        guard_hours = 0
+        patrol_hours = 0
+        standby_hours = 0
+        night_count = 0
+        post_hours = {}  # post_name -> hours
+
+        for a in assignments:
+            shift = a.shift
+            duration = (shift.end_time - shift.start_time).total_seconds() / 3600
+            total_hours += duration
+
+            if shift.shift_type == 'guard':
+                guard_hours += duration
+            elif shift.shift_type == 'patrol':
+                patrol_hours += duration
+            elif shift.shift_type == 'standby':
+                standby_hours += duration
+
+            if shift.is_night_shift:
+                night_count += 1
+
+            post_name = shift.post.name if shift.post else 'לא ידוע'
+            post_hours[post_name] = post_hours.get(post_name, 0) + duration
+
+        total_shifts = len(assignments)
+
+        soldier_stats.append({
+            'soldier': s,
+            'total_hours': round(total_hours, 1),
+            'total_shifts': total_shifts,
+            'guard_hours': round(guard_hours, 1),
+            'patrol_hours': round(patrol_hours, 1),
+            'standby_hours': round(standby_hours, 1),
+            'night_count': night_count,
+            'post_hours': post_hours,
+        })
+
+    # Sort by total hours desc
+    soldier_stats.sort(key=lambda x: x['total_hours'], reverse=True)
+
+    # Summary totals
+    total_all_hours = sum(s['total_hours'] for s in soldier_stats)
+    total_all_shifts = sum(s['total_shifts'] for s in soldier_stats)
+    avg_hours = round(total_all_hours / len(soldier_stats), 1) if soldier_stats else 0
+
+    # At-home soldiers count
+    at_home_count = sum(1 for s in soldiers if s.is_at_home)
+    unavailable_count = sum(1 for s in soldiers if not s.is_available)
+
+    # Post distribution
+    post_stats = {}
+    for ss in soldier_stats:
+        for pname, hrs in ss['post_hours'].items():
+            post_stats[pname] = post_stats.get(pname, 0) + hrs
+    for k in post_stats:
+        post_stats[k] = round(post_stats[k], 1)
+
+    return render_template('analytics/overview.html',
+                           soldier_stats=soldier_stats,
+                           total_all_hours=total_all_hours,
+                           total_all_shifts=total_all_shifts,
+                           avg_hours=avg_hours,
+                           at_home_count=at_home_count,
+                           unavailable_count=unavailable_count,
+                           active_count=len(soldiers),
+                           post_stats=post_stats,
+                           range_param=range_param)
+
+
+@analytics_bp.route('/soldier/<int:soldier_id>')
+def soldier_detail(soldier_id):
+    """Drill-down analytics for a single soldier."""
+    soldier = Soldier.query.get_or_404(soldier_id)
+
+    range_param = request.args.get('range', '30')
+    if range_param == 'all':
+        date_from = None
+    else:
+        days = int(range_param)
+        date_from = datetime.now() - timedelta(days=days)
+
+    query = db.session.query(ShiftAssignment).join(Shift).filter(
+        ShiftAssignment.soldier_id == soldier.id,
+        ShiftAssignment.status == 'assigned',
+    )
+    if date_from:
+        query = query.filter(Shift.start_time >= date_from)
+
+    assignments = query.order_by(Shift.start_time.desc()).all()
+
+    total_hours = 0
+    guard_hours = 0
+    patrol_hours = 0
+    standby_hours = 0
+    night_count = 0
+    post_hours = {}
+    daily_hours = {}  # date_str -> hours
+    shift_list = []
+
+    for a in assignments:
+        shift = a.shift
+        duration = (shift.end_time - shift.start_time).total_seconds() / 3600
+        total_hours += duration
+
+        if shift.shift_type == 'guard':
+            guard_hours += duration
+        elif shift.shift_type == 'patrol':
+            patrol_hours += duration
+        elif shift.shift_type == 'standby':
+            standby_hours += duration
+
+        if shift.is_night_shift:
+            night_count += 1
+
+        post_name = shift.post.name if shift.post else 'לא ידוע'
+        post_hours[post_name] = post_hours.get(post_name, 0) + duration
+
+        date_str = shift.date.strftime('%d/%m')
+        daily_hours[date_str] = daily_hours.get(date_str, 0) + duration
+
+        type_label = 'שמירה' if shift.shift_type == 'guard' else ('סיור' if shift.shift_type == 'patrol' else 'כוננות')
+        shift_list.append({
+            'date': shift.date.strftime('%d/%m/%Y'),
+            'post': post_name,
+            'type': type_label,
+            'time': f"{shift.start_time.strftime('%H:%M')} - {shift.end_time.strftime('%H:%M')}",
+            'hours': round(duration, 1),
+            'is_night': shift.is_night_shift,
+            'assigned_by': 'אוטומטי' if a.assigned_by == 'auto' else 'ידני',
+        })
+
+    # Round values
+    for k in post_hours:
+        post_hours[k] = round(post_hours[k], 1)
+
+    return render_template('analytics/soldier_detail.html',
+                           soldier=soldier,
+                           total_hours=round(total_hours, 1),
+                           total_shifts=len(assignments),
+                           guard_hours=round(guard_hours, 1),
+                           patrol_hours=round(patrol_hours, 1),
+                           standby_hours=round(standby_hours, 1),
+                           night_count=night_count,
+                           post_hours=post_hours,
+                           shift_list=shift_list,
+                           range_param=range_param)

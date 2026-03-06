@@ -31,6 +31,15 @@
                 </button>
             </span>
         </div>
+        <div class="detail-item">
+            <span class="detail-label">סטטוס</span>
+            <span class="detail-value">
+                <button class="btn-toggle at-home {% if soldier.is_at_home %}active{% endif %}"
+                        onclick="toggleAtHome({{ soldier.id }}, this)">
+                    {{ 'בבית' if soldier.is_at_home else 'בבסיס' }}
+                </button>
+            </span>
+        </div>
     </div>
     {% if soldier.notes %}
     <div class="detail-notes">

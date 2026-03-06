@@ -211,6 +211,17 @@ a:hover {
     color: #15803d;
 }
 
+.btn-toggle.at-home.active {
+    background: #fef2f2;
+    border-color: #f87171;
+    color: #dc2626;
+}
+
+.at-home-row {
+    background: #fef2f2 !important;
+    opacity: 0.7;
+}
+
 /* Alerts */
 .alert {
     padding: 0.75rem 1rem;
@@ -680,4 +691,337 @@ h2 {
 h3 {
     font-size: 1rem;
     margin: 1.5rem 0 0.75rem;
+}
+
+/* ── Bulk Operations ─────────────────────────── */
+
+/* Checkbox on shift blocks */
+.shift-block {
+    position: relative;
+}
+
+.shift-checkbox {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+    accent-color: #2563eb;
+    z-index: 2;
+    opacity: 0.4;
+    transition: opacity 0.15s;
+}
+
+.shift-block:hover .shift-checkbox,
+.shift-checkbox:checked {
+    opacity: 1;
+}
+
+.shift-block.selected {
+    outline: 2px solid #2563eb;
+    outline-offset: -1px;
+    background: #eff6ff !important;
+}
+
+/* Floating toolbar */
+#bulk-toolbar {
+    position: fixed;
+    bottom: -80px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #1e293b;
+    color: white;
+    padding: 0.75rem 1.5rem;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    z-index: 200;
+    box-shadow: 0 -4px 20px rgba(0,0,0,0.25);
+    transition: bottom 0.3s ease;
+    max-width: 95vw;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+#bulk-toolbar.visible {
+    bottom: 20px;
+}
+
+#bulk-count {
+    font-weight: 600;
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+
+.bulk-buttons {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+/* Modal overlay */
+.bulk-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 300;
+}
+
+.bulk-modal {
+    background: white;
+    padding: 1.5rem 2rem;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+    min-width: 320px;
+    color: #1a1a2e;
+}
+
+.bulk-modal h3 {
+    margin: 0 0 1rem;
+    font-size: 1.1rem;
+}
+
+/* ── Analytics ─────────────────────────────── */
+
+/* Stats Grid */
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.stat-card {
+    background: white;
+    border-radius: 10px;
+    padding: 1.2rem 1rem;
+    text-align: center;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    border-top: 3px solid #2563eb;
+}
+
+.stat-card.accent {
+    border-top-color: #16a34a;
+}
+
+.stat-card.warning {
+    border-top-color: #f59e0b;
+}
+
+.stat-card.danger {
+    border-top-color: #dc2626;
+}
+
+.stat-value {
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: #1a1a2e;
+    line-height: 1.2;
+}
+
+.stat-label {
+    font-size: 0.85rem;
+    color: #6b7280;
+    margin-top: 0.3rem;
+}
+
+/* Range Filter */
+.range-filter {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.range-filter label {
+    font-size: 0.9rem;
+    color: #6b7280;
+}
+
+.range-filter select {
+    padding: 0.4rem 0.75rem;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 0.9rem;
+    background: white;
+    cursor: pointer;
+}
+
+/* Status Badges */
+.status-badge {
+    display: inline-block;
+    padding: 0.15rem 0.6rem;
+    border-radius: 12px;
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.status-badge.avail {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.status-badge.unavail {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.status-badge.home {
+    background: #fef2f2;
+    color: #dc2626;
+}
+
+/* Hours Mini Bar */
+.hours-bar-mini {
+    height: 4px;
+    background: #e5e7eb;
+    border-radius: 2px;
+    margin-top: 4px;
+    overflow: hidden;
+}
+
+.hours-bar-fill {
+    height: 100%;
+    background: #2563eb;
+    border-radius: 2px;
+    transition: width 0.3s;
+}
+
+.hours-bar-fill.high {
+    background: #dc2626;
+}
+
+.hours-bar-fill.low {
+    background: #f59e0b;
+}
+
+/* Post Distribution Bars */
+.post-bars {
+    background: white;
+    border-radius: 8px;
+    padding: 1.25rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    margin-bottom: 1.5rem;
+}
+
+.bar-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.6rem;
+}
+
+.bar-label {
+    min-width: 100px;
+    font-size: 0.9rem;
+    font-weight: 500;
+    text-align: left;
+}
+
+.bar-track {
+    flex: 1;
+    height: 22px;
+    background: #f1f5f9;
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #2563eb, #3b82f6);
+    border-radius: 4px;
+    min-width: 4px;
+    transition: width 0.4s ease;
+}
+
+.bar-value {
+    min-width: 60px;
+    font-size: 0.85rem;
+    color: #6b7280;
+    text-align: left;
+}
+
+/* Type Breakdown Bar */
+.type-breakdown {
+    background: white;
+    border-radius: 8px;
+    padding: 1.25rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    margin-bottom: 1.5rem;
+}
+
+.breakdown-bar {
+    display: flex;
+    height: 32px;
+    border-radius: 6px;
+    overflow: hidden;
+    margin-bottom: 0.75rem;
+}
+
+.breakdown-bar .segment {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: white;
+    padding: 0 0.4rem;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.segment.guard {
+    background: #16a34a;
+}
+
+.segment.patrol {
+    background: #2563eb;
+}
+
+.segment.standby {
+    background: #6366f1;
+}
+
+.breakdown-legend {
+    display: flex;
+    gap: 1.5rem;
+    font-size: 0.85rem;
+    color: #6b7280;
+    flex-wrap: wrap;
+}
+
+.legend-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-left: 0.3rem;
+    vertical-align: middle;
+}
+
+.legend-dot.guard { background: #16a34a; }
+.legend-dot.patrol { background: #2563eb; }
+.legend-dot.standby { background: #6366f1; }
+
+/* Back link */
+.back-link {
+    color: #6b7280;
+    margin-left: 0.5rem;
+    font-weight: 400;
+}
+
+.back-link:hover {
+    color: #2563eb;
+    text-decoration: none;
+}
+
+/* LTR cell for time display */
+.ltr-cell {
+    direction: ltr;
+    text-align: center;
 }

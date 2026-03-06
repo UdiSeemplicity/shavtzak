@@ -18,12 +18,13 @@
             <th>תפקיד</th>
             <th>טלפון</th>
             <th>זמינות</th>
+            <th>סטטוס</th>
             <th>פעולות</th>
         </tr>
     </thead>
     <tbody>
         {% for soldier in soldiers %}
-        <tr>
+        <tr class="{% if soldier.is_at_home %}at-home-row{% endif %}">
             <td><a href="{{ url_for('soldiers.detail', soldier_id=soldier.id) }}">{{ soldier.full_name }}</a></td>
             <td>
                 {% if soldier.role == 'commander' %}מפקד
@@ -36,6 +37,12 @@
                 <button class="btn-toggle {% if soldier.is_available %}active{% endif %}"
                         onclick="toggleAvailability({{ soldier.id }}, this)">
                     {{ 'זמין' if soldier.is_available else 'לא זמין' }}
+                </button>
+            </td>
+            <td>
+                <button class="btn-toggle at-home {% if soldier.is_at_home %}active{% endif %}"
+                        onclick="toggleAtHome({{ soldier.id }}, this)">
+                    {{ 'בבית' if soldier.is_at_home else 'בבסיס' }}
                 </button>
             </td>
             <td>

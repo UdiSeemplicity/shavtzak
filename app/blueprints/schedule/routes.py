@@ -45,7 +45,7 @@ def weekly_view():
     shifts = Shift.query.filter(
         Shift.date >= week_start,
         Shift.date < week_end
-    ).all()
+    ).order_by(Shift.start_time).all()
 
     # Build grid: schedule_grid[post_id][date] = [shifts], sorted by start_time
     schedule_grid = defaultdict(lambda: defaultdict(list))

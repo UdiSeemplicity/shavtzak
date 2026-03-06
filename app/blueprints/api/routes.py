@@ -8,7 +8,7 @@ from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
 from app.models.post import ROLE_LABELS, REQUIREMENT_ROLE_LABELS
 from app.services.assignment_engine import compute_role_slots
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date as date_type, time as time_type
 
 
 @api_bp.before_request
@@ -25,6 +25,7 @@ def list_soldiers():
         'full_name': s.full_name,
         'role': s.role,
         'is_available': s.is_available,
+        'is_at_home': s.is_at_home,
     } for s in soldiers])
 
 
@@ -35,6 +36,15 @@ def toggle_availability(soldier_id):
     soldier.is_available = not soldier.is_available
     db.session.commit()
     return jsonify({'id': soldier.id, 'is_available': soldier.is_available})
+
+
+@api_bp.route('/soldiers/<int:soldier_id>/at-home', methods=['PATCH'])
+@admin_required
+def toggle_at_home(soldier_id):
+    soldier = Soldier.query.get_or_404(soldier_id)
+    soldier.is_at_home = not soldier.is_at_home
+    db.session.commit()
+    return jsonify({'id': soldier.id, 'is_at_home': soldier.is_at_home})
 
 
 @api_bp.route('/shifts/<int:shift_id>/available-soldiers')
@@ -51,8 +61,10 @@ def available_soldiers(shift_id):
     busy_ids = {r[0] for r in overlapping}
 
     # Show all active soldiers (including is_available=False for manual assignment)
+    # But exclude soldiers who are at home
     soldiers = Soldier.query.filter(
         Soldier.is_active == True,
+        Soldier.is_at_home == False,
         ~Soldier.id.in_(assigned_ids | busy_ids),
     ).order_by(Soldier.last_name).all()
 
@@ -150,3 +162,94 @@ def sync_standby(shift_id):
 
     db.session.commit()
     return jsonify({'status': 'synced', 'assignments_copied': count})
+
+
+# ── Bulk Operations ──────────────────────────────────────────────
+
+@api_bp.route('/shifts/bulk', methods=['DELETE'])
+@admin_required
+def bulk_delete_shifts():
+    """Delete multiple shifts (and their linked standby shifts)."""
+    data = request.get_json()
+    shift_ids = data.get('shift_ids', [])
+    if not shift_ids:
+        return jsonify({'error': 'לא נבחרו משמרות'}), 400
+
+    # Also find standby shifts linked to any of these shifts
+    standby_ids = [s.id for s in Shift.query.filter(
+        Shift.source_shift_id.in_(shift_ids)
+    ).all()]
+    all_ids = list(set(shift_ids + standby_ids))
+
+    # Delete assignments then shifts
+    ShiftAssignment.query.filter(ShiftAssignment.shift_id.in_(all_ids)).delete(synchronize_session=False)
+    # Clear source_shift_id references first
+    Shift.query.filter(Shift.source_shift_id.in_(all_ids)).update(
+        {Shift.source_shift_id: None}, synchronize_session=False)
+    count = Shift.query.filter(Shift.id.in_(all_ids)).delete(synchronize_session=False)
+    db.session.commit()
+    return jsonify({'deleted': count})
+
+
+@api_bp.route('/shifts/bulk/lock', methods=['PATCH'])
+@admin_required
+def bulk_lock_shifts():
+    """Lock or unlock multiple shifts."""
+    data = request.get_json()
+    shift_ids = data.get('shift_ids', [])
+    is_locked = data.get('is_locked', True)
+    if not shift_ids:
+        return jsonify({'error': 'לא נבחרו משמרות'}), 400
+
+    count = Shift.query.filter(Shift.id.in_(shift_ids)).update(
+        {Shift.is_locked: is_locked}, synchronize_session=False)
+    db.session.commit()
+    return jsonify({'updated': count, 'is_locked': is_locked})
+
+
+@api_bp.route('/shifts/bulk/times', methods=['PATCH'])
+@admin_required
+def bulk_change_times():
+    """Update start/end times for multiple shifts."""
+    data = request.get_json()
+    shift_ids = data.get('shift_ids', [])
+    start_str = data.get('start_time')  # "HH:MM"
+    end_str = data.get('end_time')      # "HH:MM"
+    if not shift_ids or not start_str or not end_str:
+        return jsonify({'error': 'חסרים פרמטרים'}), 400
+
+    new_start = time_type.fromisoformat(start_str)
+    new_end = time_type.fromisoformat(end_str)
+
+    shifts = Shift.query.filter(Shift.id.in_(shift_ids)).all()
+    count = 0
+    for shift in shifts:
+        shift_date = shift.date
+        shift.start_time = datetime.combine(shift_date, new_start)
+        # If end <= start, it's overnight → end is next day
+        if new_end <= new_start:
+            shift.end_time = datetime.combine(shift_date + timedelta(days=1), new_end)
+        else:
+            shift.end_time = datetime.combine(shift_date, new_end)
+        # Keep date field in sync with start_time
+        shift.date = shift.start_time.date()
+        count += 1
+
+    db.session.commit()
+    return jsonify({'updated': count})
+
+
+@api_bp.route('/shifts/bulk/assignments', methods=['DELETE'])
+@admin_required
+def bulk_clear_assignments():
+    """Remove all assignments from multiple shifts."""
+    data = request.get_json()
+    shift_ids = data.get('shift_ids', [])
+    if not shift_ids:
+        return jsonify({'error': 'לא נבחרו משמרות'}), 400
+
+    count = ShiftAssignment.query.filter(
+        ShiftAssignment.shift_id.in_(shift_ids)
+    ).delete(synchronize_session=False)
+    db.session.commit()
+    return jsonify({'deleted': count})

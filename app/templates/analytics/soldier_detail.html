@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}אנליטיקה - {{ soldier.full_name }} - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>
+        <a href="{{ url_for('analytics.overview', range=range_param) }}" class="back-link">&larr;</a>
+        {{ soldier.full_name }}
+        {% if soldier.role == 'driver' %}<span class="role-badge">נהג</span>{% endif %}
+        {% if soldier.role == 'commander' %}<span class="role-badge">מפקד</span>{% endif %}
+        {% if soldier.role == 'officer' %}<span class="role-badge">קצין</span>{% endif %}
+    </h1>
+    <div class="range-filter">
+        <label>טווח זמן:</label>
+        <select onchange="window.location.search='?range='+this.value">
+            <option value="7" {% if range_param == '7' %}selected{% endif %}>שבוע אחרון</option>
+            <option value="14" {% if range_param == '14' %}selected{% endif %}>שבועיים</option>
+            <option value="30" {% if range_param == '30' %}selected{% endif %}>חודש אחרון</option>
+            <option value="60" {% if range_param == '60' %}selected{% endif %}>חודשיים</option>
+            <option value="90" {% if range_param == '90' %}selected{% endif %}>3 חודשים</option>
+            <option value="all" {% if range_param == 'all' %}selected{% endif %}>הכל</option>
+        </select>
+    </div>
+</div>
+
+<!-- Current Status -->
+<div class="detail-card">
+    <div class="detail-grid">
+        <div class="detail-item">
+            <span class="detail-label">סטטוס נוכחי</span>
+            <span class="detail-value">
+                {% if soldier.is_at_home %}
+                    <span class="status-badge home">בבית</span>
+                {% elif not soldier.is_available %}
+                    <span class="status-badge unavail">לא זמין</span>
+                {% else %}
+                    <span class="status-badge avail">זמין</span>
+                {% endif %}
+            </span>
+        </div>
+        <div class="detail-item">
+            <span class="detail-label">תפקיד</span>
+            <span class="detail-value">
+                {% if soldier.role == 'commander' %}מפקד
+                {% elif soldier.role == 'officer' %}קצין
+                {% elif soldier.role == 'driver' %}נהג
+                {% else %}חייל{% endif %}
+            </span>
+        </div>
+    </div>
+</div>
+
+<!-- Stats Summary -->
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-value">{{ total_shifts }}</div>
+        <div class="stat-label">משמרות</div>
+    </div>
+    <div class="stat-card accent">
+        <div class="stat-value">{{ total_hours }}</div>
+        <div class="stat-label">סה"כ שעות</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ guard_hours }}</div>
+        <div class="stat-label">שעות שמירה</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ patrol_hours }}</div>
+        <div class="stat-label">שעות סיור</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ standby_hours }}</div>
+        <div class="stat-label">שעות כוננות</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ night_count }}</div>
+        <div class="stat-label">משמרות לילה</div>
+    </div>
+</div>
+
+<!-- Type Breakdown Bar -->
+{% if total_hours > 0 %}
+<h2>חלוקה לפי סוג</h2>
+<div class="type-breakdown">
+    <div class="breakdown-bar">
+        {% if guard_hours > 0 %}
+        <div class="segment guard" style="width: {{ (guard_hours / total_hours * 100) | round }}%"
+             title="שמירה: {{ guard_hours }} ש'">
+            {% if guard_hours / total_hours > 0.12 %}שמירה {{ guard_hours }}{% endif %}
+        </div>
+        {% endif %}
+        {% if patrol_hours > 0 %}
+        <div class="segment patrol" style="width: {{ (patrol_hours / total_hours * 100) | round }}%"
+             title="סיור: {{ patrol_hours }} ש'">
+            {% if patrol_hours / total_hours > 0.12 %}סיור {{ patrol_hours }}{% endif %}
+        </div>
+        {% endif %}
+        {% if standby_hours > 0 %}
+        <div class="segment standby" style="width: {{ (standby_hours / total_hours * 100) | round }}%"
+             title="כוננות: {{ standby_hours }} ש'">
+            {% if standby_hours / total_hours > 0.12 %}כוננות {{ standby_hours }}{% endif %}
+        </div>
+        {% endif %}
+    </div>
+    <div class="breakdown-legend">
+        <span class="legend-dot guard"></span> שמירה ({{ guard_hours }} ש')
+        <span class="legend-dot patrol"></span> סיור ({{ patrol_hours }} ש')
+        <span class="legend-dot standby"></span> כוננות ({{ standby_hours }} ש')
+    </div>
+</div>
+{% endif %}
+
+<!-- Post Breakdown -->
+{% if post_hours %}
+<h2>חלוקה לפי עמדות</h2>
+<div class="post-bars">
+    {% set max_h = post_hours.values() | max %}
+    {% for post_name, hours in post_hours | dictsort(by='value', reverse=True) %}
+    <div class="bar-row">
+        <span class="bar-label">{{ post_name }}</span>
+        <div class="bar-track">
+            <div class="bar-fill" style="width: {{ (hours / max_h * 100) | round }}%"></div>
+        </div>
+        <span class="bar-value">{{ hours }} ש'</span>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<!-- Shift History Table -->
+<h2>היסטוריית משמרות</h2>
+{% if shift_list %}
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>תאריך</th>
+            <th>עמדה</th>
+            <th>סוג</th>
+            <th>שעות</th>
+            <th>משך</th>
+            <th>לילה</th>
+            <th>שיבוץ</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for s in shift_list %}
+        <tr>
+            <td>{{ s.date }}</td>
+            <td>{{ s.post }}</td>
+            <td>{{ s.type }}</td>
+            <td class="ltr-cell">{{ s.time }}</td>
+            <td>{{ s.hours }} ש'</td>
+            <td>{{ '🌙' if s.is_night else '' }}</td>
+            <td>{{ s.assigned_by }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="empty-state">אין משמרות בטווח הנבחר</p>
+{% endif %}
+{% endblock %}
