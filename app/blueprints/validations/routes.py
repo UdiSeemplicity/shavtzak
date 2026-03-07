@@ -335,6 +335,7 @@ def save_settings():
     """Save scheduling settings from the validations page."""
     cfg = get_config(current_user.mahlaka_id)
     cfg.minimum_rest_hours = int(request.form.get('minimum_rest_hours', 8))
+    cfg.standby_counts_as_rest = 'standby_counts_as_rest' in request.form
     cfg.history_window_days = int(request.form.get('history_window_days', 11))
     cfg.weight_total_shifts = float(request.form.get('weight_total_shifts', 10.0))
     cfg.weight_type_shifts = float(request.form.get('weight_type_shifts', 5.0))

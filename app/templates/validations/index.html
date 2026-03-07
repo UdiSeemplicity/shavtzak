@@ -103,6 +103,10 @@
                         <td><input type="number" name="minimum_rest_hours" value="{{ config.minimum_rest_hours }}" min="0" step="1" style="width:80px"></td>
                     </tr>
                     <tr>
+                        <td>כוננות נחשבת כשעות מנוחה</td>
+                        <td><input type="checkbox" name="standby_counts_as_rest" value="1" {{ 'checked' if config.standby_counts_as_rest }}></td>
+                    </tr>
+                    <tr>
                         <td>ימים אחורה לחישוב עומס</td>
                         <td><input type="number" name="history_window_days" value="{{ config.history_window_days }}" min="1" step="1" style="width:80px"></td>
                     </tr>

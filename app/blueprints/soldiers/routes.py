@@ -6,6 +6,7 @@ from app.models.soldier import Soldier, SoldierConstraint
 from app.models.assignment import ShiftAssignment
 from app.models.shift import Shift
 from app.models.post import Post
+from app.services.assignment_engine import remove_conflicting_assignments
 from datetime import datetime, date, timedelta, time
 
 
@@ -136,12 +137,24 @@ def quick_block(soldier_id):
     db.session.add(constraint)
     db.session.commit()
 
+    # Auto-remove from conflicting shifts and re-assign replacements
+    removed, reassigned = remove_conflicting_assignments(
+        soldier.id, start_time, end_time,
+        mahlaka_id=current_user.mahlaka_id,
+    )
+
     # Build descriptive flash message
     if start_time.time() == time(0, 0) and end_time.time() == time(23, 59):
         days = (end_time.date() - start_time.date()).days + 1
-        flash(f'החייל חסום ל-{days} ימים ({start_time.strftime("%d/%m")} - {end_time.strftime("%d/%m")})', 'success')
+        msg = f'החייל חסום ל-{days} ימים ({start_time.strftime("%d/%m")} - {end_time.strftime("%d/%m")})'
     else:
-        flash(f'החייל חסום מ-{start_time.strftime("%d/%m %H:%M")} עד {end_time.strftime("%d/%m %H:%M")}', 'success')
+        msg = f'החייל חסום מ-{start_time.strftime("%d/%m %H:%M")} עד {end_time.strftime("%d/%m %H:%M")}'
+
+    if removed:
+        msg += f' · הוסר מ-{removed} משמרות'
+        if reassigned:
+            msg += f', שובצו {reassigned} חלופיים'
+    flash(msg, 'success')
     return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
 
 
@@ -159,7 +172,49 @@ def add_constraint(soldier_id):
     )
     db.session.add(constraint)
     db.session.commit()
-    flash('האילוץ נוסף', 'success')
+
+    msg = 'האילוץ נוסף'
+
+    # Auto-remove conflicting assignments for 'unavailable' constraints
+    if constraint.constraint_type == 'unavailable':
+        if constraint.is_recurring and constraint.day_of_week is not None:
+            # For recurring constraints, check the next 4 weeks
+            total_removed = 0
+            total_reassigned = 0
+            today = date.today()
+            for week_offset in range(4):
+                check_date = today + timedelta(weeks=week_offset)
+                # Find the matching weekday in this week
+                days_ahead = constraint.day_of_week - check_date.weekday()
+                if days_ahead < 0:
+                    days_ahead += 7
+                target_day = check_date + timedelta(days=days_ahead)
+                c_start = datetime.combine(target_day, constraint.start_time.time())
+                c_end = datetime.combine(target_day, constraint.end_time.time())
+                if c_end <= c_start:
+                    c_end += timedelta(days=1)
+                removed, reassigned = remove_conflicting_assignments(
+                    soldier.id, c_start, c_end,
+                    mahlaka_id=current_user.mahlaka_id,
+                )
+                total_removed += removed
+                total_reassigned += reassigned
+            if total_removed:
+                msg += f' · הוסר מ-{total_removed} משמרות'
+                if total_reassigned:
+                    msg += f', שובצו {total_reassigned} חלופיים'
+        else:
+            # One-time constraint
+            removed, reassigned = remove_conflicting_assignments(
+                soldier.id, constraint.start_time, constraint.end_time,
+                mahlaka_id=current_user.mahlaka_id,
+            )
+            if removed:
+                msg += f' · הוסר מ-{removed} משמרות'
+                if reassigned:
+                    msg += f', שובצו {reassigned} חלופיים'
+
+    flash(msg, 'success')
     return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
 
 

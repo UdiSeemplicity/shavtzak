@@ -16,6 +16,7 @@ DEFAULTS = {
     'tiebreaker_max': 0.5,
     'concentration_threshold': 85,
     'imbalance_threshold': 3,
+    'standby_counts_as_rest': False,
 }
 
 
@@ -39,6 +40,9 @@ class MahlakaConfig(db.Model):
     weight_restricted_role = db.Column(db.Float, nullable=False, default=30.0)
     weight_tired_penalty = db.Column(db.Float, nullable=False, default=50.0)
     tiebreaker_max = db.Column(db.Float, nullable=False, default=0.5)
+
+    # Behavior flags
+    standby_counts_as_rest = db.Column(db.Boolean, nullable=False, default=False)
 
     # Validation thresholds
     concentration_threshold = db.Column(db.Integer, nullable=False, default=85)

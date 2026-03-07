@@ -36,6 +36,7 @@ class SchedulingConfig:
     weight_restricted_role: float = 30.0
     weight_tired_penalty: float = 50.0
     tiebreaker_max: float = 0.5
+    standby_counts_as_rest: bool = False
 
 
 def _load_scheduling_config(mahlaka_id: Optional[int]) -> SchedulingConfig:
@@ -55,6 +56,7 @@ def _load_scheduling_config(mahlaka_id: Optional[int]) -> SchedulingConfig:
         weight_restricted_role=cfg.weight_restricted_role,
         weight_tired_penalty=cfg.weight_tired_penalty,
         tiebreaker_max=cfg.tiebreaker_max,
+        standby_counts_as_rest=cfg.standby_counts_as_rest,
     )
 
 
@@ -256,8 +258,10 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                         history[best.id].patrol_count += 1
                     history[best.id].post_counts[shift.post_id] = history[best.id].post_counts.get(shift.post_id, 0) + 1
 
-                    # last_shift_end should include standby time so rest is measured after standby
-                    if shift.shift_type == 'patrol':
+                    # Update last_shift_end for rest calculation.
+                    # If standby_counts_as_rest, rest is measured from patrol end
+                    # (standby time counts as rest). Otherwise from standby end.
+                    if shift.shift_type == 'patrol' and not sc.standby_counts_as_rest:
                         standby_for_rest = _get_standby_for_patrol(shift.id, week_start, week_end)
                         if standby_for_rest:
                             history[best.id].last_shift_end = standby_for_rest.end_time
@@ -278,6 +282,72 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
 
     db.session.commit()
     return AssignmentResult(assigned_count, len(unassigned_shifts), unassigned_shifts)
+
+
+def remove_conflicting_assignments(soldier_id: int, constraint_start: datetime,
+                                     constraint_end: datetime,
+                                     mahlaka_id: int = None) -> tuple:
+    """Remove a soldier from shifts that overlap with a constraint, then re-assign.
+
+    Called when an 'unavailable' constraint is added. Finds all overlapping
+    assignments (future, unlocked), deletes them (including linked standby),
+    and re-runs the assignment engine to fill the empty slots.
+
+    Returns (removed_count, reassigned_count).
+    """
+    now = datetime.now()
+
+    # Find all assignments for this soldier where the shift overlaps the constraint
+    conflicting = ShiftAssignment.query.join(Shift).filter(
+        ShiftAssignment.soldier_id == soldier_id,
+        ShiftAssignment.status == 'assigned',
+        Shift.start_time < constraint_end,
+        Shift.end_time > constraint_start,
+        Shift.is_locked == False,
+        Shift.end_time > now,
+    ).all()
+
+    if not conflicting:
+        return (0, 0)
+
+    removed_count = 0
+    affected_week_starts = set()
+
+    for assignment in conflicting:
+        shift = assignment.shift
+
+        # Track the week this shift belongs to (Monday of that week)
+        week_start = shift.date - timedelta(days=shift.date.weekday())
+        affected_week_starts.add(week_start)
+
+        # If this is a patrol shift, also remove from linked standby
+        if shift.shift_type == 'patrol':
+            standby_shifts = Shift.query.filter(
+                Shift.source_shift_id == shift.id,
+                Shift.shift_type == 'standby',
+            ).all()
+            for standby in standby_shifts:
+                standby_assignment = ShiftAssignment.query.filter_by(
+                    shift_id=standby.id,
+                    soldier_id=soldier_id,
+                    status='assigned',
+                ).first()
+                if standby_assignment:
+                    db.session.delete(standby_assignment)
+                    removed_count += 1
+
+        db.session.delete(assignment)
+        removed_count += 1
+
+    db.session.flush()
+
+    # Re-assign for each affected week
+    reassigned_count = 0
+    for ws in sorted(affected_week_starts):
+        result = assign_week(ws, mahlaka_id=mahlaka_id)
+        reassigned_count += result.assigned_count
+
+    return (removed_count, reassigned_count)
 
 
 def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int] = None) -> int:
@@ -344,7 +414,11 @@ def _build_history(soldiers: List[Soldier], week_start: date,
                 # Track per-post counts for diversity
                 post_id = a.shift.post_id
                 h.post_counts[post_id] = h.post_counts.get(post_id, 0) + 1
-            # Always track latest end time (including standby) for rest calculation
+            # Track latest end time for rest calculation.
+            # If standby_counts_as_rest, skip standby shifts so rest is measured
+            # from patrol end (treating standby as rest time).
+            if sc.standby_counts_as_rest and a.shift.shift_type == 'standby':
+                continue
             if h.last_shift_end is None or a.shift.end_time > h.last_shift_end:
                 h.last_shift_end = a.shift.end_time
         history[soldier.id] = h
