@@ -8,6 +8,7 @@ class Soldier(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     first_name = db.Column(db.String(50), nullable=False)
     last_name = db.Column(db.String(50), nullable=False)
+    mahlaka_id = db.Column(db.Integer, db.ForeignKey('mahlakas.id'), nullable=False, index=True)
     phone = db.Column(db.String(20))
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     is_available = db.Column(db.Boolean, nullable=False, default=True)

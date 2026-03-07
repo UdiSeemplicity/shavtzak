@@ -31,22 +31,35 @@ def register_commands(app):
     import click
 
     @app.cli.command('data-export')
-    def data_export():
+    @click.option('--mahlaka-id', type=int, default=None, help='Export only this mahlaka (default: all)')
+    def data_export(mahlaka_id):
         """Export all data to data_dump.json"""
+        soldiers_q = Soldier.query
+        posts_q = Post.query
+        if mahlaka_id:
+            soldiers_q = soldiers_q.filter_by(mahlaka_id=mahlaka_id)
+            posts_q = posts_q.filter_by(mahlaka_id=mahlaka_id)
+
+        soldiers = soldiers_q.all()
+        soldier_ids = {s.id for s in soldiers}
+        posts = posts_q.all()
+        post_ids = {p.id for p in posts}
+
         data = {
             'soldiers': [{
                 'id': s.id, 'first_name': s.first_name, 'last_name': s.last_name,
                 'phone': s.phone, 'is_active': s.is_active, 'is_available': s.is_available,
                 'is_at_home': s.is_at_home, 'role': s.role, 'notes': s.notes,
                 'created_at': dt(s.created_at), 'updated_at': dt(s.updated_at),
-            } for s in Soldier.query.all()],
+                'mahlaka_id': s.mahlaka_id,
+            } for s in soldiers],
 
             'soldier_constraints': [{
                 'id': c.id, 'soldier_id': c.soldier_id, 'constraint_type': c.constraint_type,
                 'start_time': dt(c.start_time), 'end_time': dt(c.end_time),
                 'reason': c.reason, 'is_recurring': c.is_recurring,
                 'day_of_week': c.day_of_week, 'created_at': dt(c.created_at),
-            } for c in SoldierConstraint.query.all()],
+            } for c in SoldierConstraint.query.all() if not mahlaka_id or c.soldier_id in soldier_ids],
 
             'posts': [{
                 'id': p.id, 'name': p.name, 'post_type': p.post_type,
@@ -54,30 +67,31 @@ def register_commands(app):
                 'is_active': p.is_active, 'created_at': dt(p.created_at),
                 'shift_duration_hours': p.shift_duration_hours,
                 'shift_start_time': dt(p.shift_start_time),
-            } for p in Post.query.all()],
+                'mahlaka_id': p.mahlaka_id,
+            } for p in posts],
 
             'post_role_requirements': [{
                 'id': r.id, 'post_id': r.post_id, 'role': r.role, 'count': r.count,
-            } for r in PostRoleRequirement.query.all()],
+            } for r in PostRoleRequirement.query.all() if not mahlaka_id or r.post_id in post_ids],
 
             'shift_templates': [{
                 'id': t.id, 'post_id': t.post_id, 'day_of_week': t.day_of_week,
                 'start_hour': dt(t.start_hour), 'end_hour': dt(t.end_hour),
                 'shift_type': t.shift_type, 'is_active': t.is_active,
-            } for t in ShiftTemplate.query.all()],
+            } for t in ShiftTemplate.query.all() if not mahlaka_id or t.post_id in post_ids],
 
             'shifts': [{
                 'id': s.id, 'post_id': s.post_id, 'shift_type': s.shift_type,
                 'start_time': dt(s.start_time), 'end_time': dt(s.end_time),
                 'date': dt(s.date), 'is_locked': s.is_locked, 'notes': s.notes,
                 'created_at': dt(s.created_at), 'source_shift_id': s.source_shift_id,
-            } for s in Shift.query.all()],
+            } for s in Shift.query.all() if not mahlaka_id or s.post_id in post_ids],
 
             'shift_assignments': [{
                 'id': a.id, 'shift_id': a.shift_id, 'soldier_id': a.soldier_id,
                 'assigned_by': a.assigned_by, 'assigned_at': dt(a.assigned_at),
                 'status': a.status,
-            } for a in ShiftAssignment.query.all()],
+            } for a in ShiftAssignment.query.all() if not mahlaka_id or a.soldier_id in soldier_ids],
         }
 
         with open('data_dump.json', 'w', encoding='utf-8') as f:
@@ -88,7 +102,8 @@ def register_commands(app):
         click.echo("Exported to data_dump.json")
 
     @app.cli.command('data-import')
-    def data_import():
+    @click.option('--mahlaka-id', type=int, required=True, help='Mahlaka ID to import data into')
+    def data_import(mahlaka_id):
         """Import data from data_dump.json"""
         with open('data_dump.json', 'r', encoding='utf-8') as f:
             data = json.load(f)
@@ -122,26 +137,28 @@ def register_commands(app):
         # Import soldiers
         for row in data.get('soldiers', []):
             db.session.execute(db.text(
-                "INSERT INTO soldiers (id, first_name, last_name, phone, is_active, is_available, is_at_home, role, notes, created_at, updated_at) "
-                "VALUES (:id, :first_name, :last_name, :phone, :is_active, :is_available, :is_at_home, :role, :notes, :created_at, :updated_at)"
+                "INSERT INTO soldiers (id, first_name, last_name, phone, is_active, is_available, is_at_home, role, notes, created_at, updated_at, mahlaka_id) "
+                "VALUES (:id, :first_name, :last_name, :phone, :is_active, :is_available, :is_at_home, :role, :notes, :created_at, :updated_at, :mahlaka_id)"
             ), {**row, 'is_at_home': row.get('is_at_home', False),
-                'created_at': parse_dt(row['created_at']), 'updated_at': parse_dt(row['updated_at'])})
+                'created_at': parse_dt(row['created_at']), 'updated_at': parse_dt(row['updated_at']),
+                'mahlaka_id': row.get('mahlaka_id', mahlaka_id)})
         click.echo(f"  soldiers: {len(data.get('soldiers', []))}")
 
         # Import posts
         for row in data.get('posts', []):
             db.session.execute(db.text(
-                "INSERT INTO posts (id, name, post_type, description, soldiers_required, is_active, created_at, shift_duration_hours, shift_start_time) "
-                "VALUES (:id, :name, :post_type, :description, :soldiers_required, :is_active, :created_at, :shift_duration_hours, :shift_start_time)"
+                "INSERT INTO posts (id, name, post_type, description, soldiers_required, is_active, created_at, shift_duration_hours, shift_start_time, mahlaka_id) "
+                "VALUES (:id, :name, :post_type, :description, :soldiers_required, :is_active, :created_at, :shift_duration_hours, :shift_start_time, :mahlaka_id)"
             ), {**row, 'created_at': parse_dt(row['created_at']),
                 'shift_duration_hours': row.get('shift_duration_hours', 4),
-                'shift_start_time': parse_time(row.get('shift_start_time', '06:00:00'))})
+                'shift_start_time': parse_time(row.get('shift_start_time', '06:00:00')),
+                'mahlaka_id': row.get('mahlaka_id', mahlaka_id)})
         click.echo(f"  posts: {len(data.get('posts', []))}")
 
         # Import post_role_requirements
         for row in data.get('post_role_requirements', []):
             db.session.execute(db.text(
-                "INSERT INTO post_role_requirements (id, post_id, role, `count`) "
+                "INSERT INTO post_role_requirements (id, post_id, role, count) "
                 "VALUES (:id, :post_id, :role, :count)"
             ), row)
         click.echo(f"  post_role_requirements: {len(data.get('post_role_requirements', []))}")

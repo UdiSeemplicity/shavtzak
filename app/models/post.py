@@ -37,6 +37,7 @@ class Post(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
+    mahlaka_id = db.Column(db.Integer, db.ForeignKey('mahlakas.id'), nullable=False, index=True)
     post_type = db.Column(db.String(20), nullable=False)  # 'guard' or 'patrol'
     description = db.Column(db.Text)
     soldiers_required = db.Column(db.Integer, nullable=False, default=1)

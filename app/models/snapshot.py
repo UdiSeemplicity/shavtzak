@@ -15,6 +15,7 @@ class WeekSnapshot(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     trigger = db.Column(db.String(50), nullable=False)  # 'generate', 'auto_assign', 'clear'
     data = db.Column(db.Text, nullable=False)  # JSON
+    mahlaka_id = db.Column(db.Integer, db.ForeignKey('mahlakas.id'), nullable=False, index=True)
 
     @staticmethod
     def save_snapshot(week_start: date, trigger: str):
@@ -162,6 +163,7 @@ class DbSnapshot(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
     data = db.Column(db.Text, nullable=False)  # Full JSON of all tables
     record_counts = db.Column(db.Text, nullable=False)  # Summary JSON
+    mahlaka_id = db.Column(db.Integer, db.ForeignKey('mahlakas.id'), nullable=False, index=True)
 
     @staticmethod
     def create_snapshot(name: str, description: str = '') -> 'DbSnapshot':
@@ -172,6 +174,7 @@ class DbSnapshot(db.Model):
                 'phone': s.phone, 'is_active': s.is_active, 'is_available': s.is_available,
                 'is_at_home': s.is_at_home, 'role': s.role, 'notes': s.notes,
                 'created_at': _dt(s.created_at), 'updated_at': _dt(s.updated_at),
+                'mahlaka_id': s.mahlaka_id,
             } for s in Soldier.query.all()],
 
             'soldier_constraints': [{
@@ -187,6 +190,7 @@ class DbSnapshot(db.Model):
                 'is_active': p.is_active, 'created_at': _dt(p.created_at),
                 'shift_duration_hours': p.shift_duration_hours,
                 'shift_start_time': _dt(p.shift_start_time),
+                'mahlaka_id': p.mahlaka_id,
             } for p in Post.query.all()],
 
             'post_role_requirements': [{
@@ -263,24 +267,26 @@ class DbSnapshot(db.Model):
         for row in data.get('soldiers', []):
             db.session.execute(db.text(
                 "INSERT INTO soldiers (id, first_name, last_name, phone, is_active, is_available, "
-                "is_at_home, role, notes, created_at, updated_at) "
+                "is_at_home, role, notes, created_at, updated_at, mahlaka_id) "
                 "VALUES (:id, :first_name, :last_name, :phone, :is_active, :is_available, "
-                ":is_at_home, :role, :notes, :created_at, :updated_at)"
+                ":is_at_home, :role, :notes, :created_at, :updated_at, :mahlaka_id)"
             ), {**row, 'is_at_home': row.get('is_at_home', False),
                 'created_at': parse_dt(row['created_at']),
-                'updated_at': parse_dt(row.get('updated_at'))})
+                'updated_at': parse_dt(row.get('updated_at')),
+                'mahlaka_id': row.get('mahlaka_id', snapshot.mahlaka_id)})
 
         # Restore posts
         for row in data.get('posts', []):
             db.session.execute(db.text(
                 "INSERT INTO posts (id, name, post_type, description, soldiers_required, "
-                "is_active, created_at, shift_duration_hours, shift_start_time) "
+                "is_active, created_at, shift_duration_hours, shift_start_time, mahlaka_id) "
                 "VALUES (:id, :name, :post_type, :description, :soldiers_required, "
-                ":is_active, :created_at, :shift_duration_hours, :shift_start_time)"
+                ":is_active, :created_at, :shift_duration_hours, :shift_start_time, :mahlaka_id)"
             ), {**row,
                 'created_at': parse_dt(row['created_at']),
                 'shift_duration_hours': row.get('shift_duration_hours', 4),
-                'shift_start_time': parse_time(row.get('shift_start_time', '06:00:00'))})
+                'shift_start_time': parse_time(row.get('shift_start_time', '06:00:00')),
+                'mahlaka_id': row.get('mahlaka_id', snapshot.mahlaka_id)})
 
         # Restore post_role_requirements
         for row in data.get('post_role_requirements', []):

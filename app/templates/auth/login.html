@@ -60,6 +60,14 @@
 
         <form method="POST">
             <div class="form-group">
+                <label for="mahlaka_id">מחלקה</label>
+                <select id="mahlaka_id" name="mahlaka_id" required>
+                    {% for m in mahlakas %}
+                    <option value="{{ m.id }}">{{ m.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
                 <label for="username">שם משתמש</label>
                 <input type="text" id="username" name="username" required autofocus>
             </div>

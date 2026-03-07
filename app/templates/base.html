@@ -28,6 +28,7 @@
             {% endif %}
             {% if current_user.is_authenticated and current_user.is_admin %}
             <li><a href="{{ url_for('schedule.weekly_summary') }}" {% if request.endpoint == 'schedule.weekly_summary' %}class="active"{% endif %}>סיכום שיבוץ</a></li>
+            <li><a href="{{ url_for('mahlakas.list_mahlakas') }}" {% if request.blueprint == 'mahlakas' %}class="active"{% endif %}>מחלקה</a></li>
             {% endif %}
             {% if current_user.is_authenticated %}
             <li><a href="{{ url_for('analytics.overview') }}" {% if request.blueprint == 'analytics' %}class="active"{% endif %}>אנליטיקה</a></li>
@@ -35,6 +36,8 @@
         </ul>
         {% if current_user.is_authenticated %}
         <div class="nav-user">
+            <span class="nav-mahlaka-name">{{ current_user.mahlaka.name }}</span>
+            <span class="nav-separator">|</span>
             <span class="nav-display-name">{{ current_user.display_name }}</span>
             <a href="{{ url_for('auth.logout') }}" class="nav-logout">יציאה</a>
         </div>
