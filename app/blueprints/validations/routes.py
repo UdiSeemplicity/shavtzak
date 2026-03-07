@@ -1,5 +1,5 @@
-from flask import render_template
-from flask_login import login_required
+from flask import render_template, request, redirect, url_for, flash
+from flask_login import login_required, current_user
 from app.blueprints.validations import validations_bp
 from app.extensions import db
 from app.models.soldier import Soldier, SoldierConstraint
@@ -9,9 +9,8 @@ from app.models.post import (
     Post, PostRoleRequirement,
     ROLE_LABELS, REQUIREMENT_ROLE_LABELS, REQUIREMENT_ROLE_MAP, ROLE_POST_RESTRICTIONS,
 )
-from app.models.mahlaka_config import get_config
+from app.models.mahlaka_config import get_config, DEFAULTS
 from app.auth_utils import admin_required
-from flask_login import current_user
 from datetime import datetime, date, timedelta
 from collections import Counter
 
@@ -311,5 +310,40 @@ def index():
                            role_mapping=role_mapping_display,
                            post_restrictions=post_restrictions_display,
                            scoring_params=scoring_params,
+                           config=cfg,
                            force_status=force_status,
                            role_labels=ROLE_LABELS)
+
+
+@validations_bp.route('/save-settings', methods=['POST'])
+@admin_required
+def save_settings():
+    """Save scheduling settings from the validations page."""
+    cfg = get_config(current_user.mahlaka_id)
+    cfg.minimum_rest_hours = int(request.form.get('minimum_rest_hours', 8))
+    cfg.history_window_days = int(request.form.get('history_window_days', 11))
+    cfg.weight_total_shifts = float(request.form.get('weight_total_shifts', 10.0))
+    cfg.weight_type_shifts = float(request.form.get('weight_type_shifts', 5.0))
+    cfg.weight_rest_per_hour = float(request.form.get('weight_rest_per_hour', 0.5))
+    cfg.weight_post_repeat = float(request.form.get('weight_post_repeat', 8.0))
+    cfg.weight_post_concentration = float(request.form.get('weight_post_concentration', 15.0))
+    cfg.weight_restricted_role = float(request.form.get('weight_restricted_role', 30.0))
+    cfg.weight_tired_penalty = float(request.form.get('weight_tired_penalty', 50.0))
+    cfg.tiebreaker_max = float(request.form.get('tiebreaker_max', 0.5))
+    cfg.concentration_threshold = int(request.form.get('concentration_threshold', 85))
+    cfg.imbalance_threshold = int(request.form.get('imbalance_threshold', 3))
+    db.session.commit()
+    flash('הגדרות שיבוץ עודכנו בהצלחה', 'success')
+    return redirect(url_for('validations.index'))
+
+
+@validations_bp.route('/reset-settings', methods=['POST'])
+@admin_required
+def reset_settings():
+    """Reset scheduling settings to defaults."""
+    cfg = get_config(current_user.mahlaka_id)
+    for key, default_val in DEFAULTS.items():
+        setattr(cfg, key, default_val)
+    db.session.commit()
+    flash('הגדרות שיבוץ אופסו לברירת מחדל', 'success')
+    return redirect(url_for('validations.index'))

@@ -77,28 +77,77 @@
         {% endif %}
     </div>
 
-    <!-- Card 2: Scoring Parameters -->
+    <!-- Card 2: Scoring Parameters (editable) -->
     <div class="rules-card">
         <h3>פרמטרי שיבוץ</h3>
-        <p class="rules-desc">המשקולות והקבועים שמשפיעים על בחירת חיילים</p>
-        <table class="rules-table">
-            <thead>
-                <tr>
-                    <th>פרמטר</th>
-                    <th>ערך</th>
-                    <th>תיאור</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for sp in scoring_params %}
-                <tr>
-                    <td class="param-name">{{ sp.name }}</td>
-                    <td class="param-value"><strong>{{ sp.value }}</strong></td>
-                    <td>{{ sp.desc }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        <p class="rules-desc">המשקולות והקבועים שמשפיעים על בחירת חיילים — ניתנים לעריכה</p>
+        <form method="POST" action="{{ url_for('validations.save_settings') }}">
+            <table class="rules-table">
+                <thead>
+                    <tr>
+                        <th>תיאור</th>
+                        <th>ערך</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>שעות מנוחה מינימלית בין משמרות</td>
+                        <td><input type="number" name="minimum_rest_hours" value="{{ config.minimum_rest_hours }}" min="0" step="1" style="width:80px"></td>
+                    </tr>
+                    <tr>
+                        <td>ימים אחורה לחישוב עומס</td>
+                        <td><input type="number" name="history_window_days" value="{{ config.history_window_days }}" min="1" step="1" style="width:80px"></td>
+                    </tr>
+                    <tr>
+                        <td>עונש לכל משמרת בהיסטוריה (שוויוניות)</td>
+                        <td><input type="number" name="weight_total_shifts" value="{{ config.weight_total_shifts }}" min="0" step="0.5" style="width:80px"></td>
+                    </tr>
+                    <tr>
+                        <td>עונש לכל משמרת מאותו סוג (שמירה/סיור)</td>
+                        <td><input type="number" name="weight_type_shifts" value="{{ config.weight_type_shifts }}" min="0" step="0.5" style="width:80px"></td>
+                    </tr>
+                    <tr>
+                        <td>בונוס לכל שעת מנוחה (מקסימום 48 שעות)</td>
+                        <td><input type="number" name="weight_rest_per_hour" value="{{ config.weight_rest_per_hour }}" min="0" step="0.1" style="width:80px"></td>
+                    </tr>
+                    <tr>
+                        <td>עונש לכל משמרת באותה עמדה (גיוון עמדות)</td>
+                        <td><input type="number" name="weight_post_repeat" value="{{ config.weight_post_repeat }}" min="0" step="0.5" style="width:80px"></td>
+                    </tr>
+                    <tr>
+                        <td>עונש ריכוז — אחוז גבוה באותה עמדה</td>
+                        <td><input type="number" name="weight_post_concentration" value="{{ config.weight_post_concentration }}" min="0" step="0.5" style="width:80px"></td>
+                    </tr>
+                    <tr>
+                        <td>עדיפות תפקיד מוגבל (סמב"צ)</td>
+                        <td><input type="number" name="weight_restricted_role" value="{{ config.weight_restricted_role }}" min="0" step="1" style="width:80px"></td>
+                    </tr>
+                    <tr>
+                        <td>עונש חייל עייף (חוסר מנוחה)</td>
+                        <td><input type="number" name="weight_tired_penalty" value="{{ config.weight_tired_penalty }}" min="0" step="1" style="width:80px"></td>
+                    </tr>
+                    <tr>
+                        <td>גורם אקראי למניעת שוויון</td>
+                        <td><input type="number" name="tiebreaker_max" value="{{ config.tiebreaker_max }}" min="0" step="0.1" style="width:80px"></td>
+                    </tr>
+                    <tr>
+                        <td>סף ריכוז עמדה (%)</td>
+                        <td><input type="number" name="concentration_threshold" value="{{ config.concentration_threshold }}" min="0" max="100" step="1" style="width:80px"></td>
+                    </tr>
+                    <tr>
+                        <td>סף חוסר איזון (הפרש משמרות)</td>
+                        <td><input type="number" name="imbalance_threshold" value="{{ config.imbalance_threshold }}" min="1" step="1" style="width:80px"></td>
+                    </tr>
+                </tbody>
+            </table>
+            <div style="margin-top: 1rem; display: flex; gap: 0.5rem;">
+                <button type="submit" class="btn btn-primary">שמור הגדרות</button>
+            </div>
+        </form>
+        <form method="POST" action="{{ url_for('validations.reset_settings') }}"
+              onsubmit="return confirm('לאפס את כל ההגדרות לברירת מחדל?')" style="margin-top: 0.5rem;">
+            <button type="submit" class="btn btn-danger">איפוס לברירת מחדל</button>
+        </form>
     </div>
 
     <!-- Card 3: Assignment Order -->
