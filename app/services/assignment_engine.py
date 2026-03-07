@@ -6,7 +6,7 @@ from app.extensions import db
 from app.models.soldier import Soldier, SoldierConstraint
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
-from app.models.post import REQUIREMENT_ROLE_MAP, ROLE_POST_RESTRICTIONS
+from app.models.post import REQUIREMENT_ROLE_MAP, ROLE_POST_RESTRICTIONS, ROLE_POST_EXCLUSIONS
 
 # Default values (kept as module-level constants for backward compatibility)
 MINIMUM_REST_HOURS = 8
@@ -494,6 +494,11 @@ def _find_best_candidate(
         if soldier.role in ROLE_POST_RESTRICTIONS:
             allowed_post = ROLE_POST_RESTRICTIONS[soldier.role]
             if allowed_post not in post_name:
+                continue
+        # Post exclusion: some roles cannot serve at specific posts
+        if soldier.role in ROLE_POST_EXCLUSIONS:
+            excluded_post = ROLE_POST_EXCLUSIONS[soldier.role]
+            if excluded_post in post_name:
                 continue
         if _is_blocked(soldier.id, shift, blocked):
             continue

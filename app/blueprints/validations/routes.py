@@ -7,7 +7,8 @@ from app.models.shift import Shift, ShiftTemplate
 from app.models.assignment import ShiftAssignment
 from app.models.post import (
     Post, PostRoleRequirement,
-    ROLE_LABELS, REQUIREMENT_ROLE_LABELS, REQUIREMENT_ROLE_MAP, ROLE_POST_RESTRICTIONS,
+    ROLE_LABELS, REQUIREMENT_ROLE_LABELS, REQUIREMENT_ROLE_MAP,
+    ROLE_POST_RESTRICTIONS, ROLE_POST_EXCLUSIONS,
 )
 from app.models.mahlaka_config import get_config, DEFAULTS
 from app.auth_utils import admin_required
@@ -277,6 +278,13 @@ def index():
             'restriction': 'רק בעמדות {}'.format(post_substr),
         })
 
+    post_exclusions_display = []
+    for role, post_substr in ROLE_POST_EXCLUSIONS.items():
+        post_exclusions_display.append({
+            'role': ROLE_LABELS.get(role, role),
+            'exclusion': 'לא יכול להיות ב{}'.format(post_substr),
+        })
+
     # ── Scoring params (from per-mahlaka config) ──
     cfg = get_config(current_user.mahlaka_id)
     scoring_params = [
@@ -309,6 +317,7 @@ def index():
                            ok_count=ok_count,
                            role_mapping=role_mapping_display,
                            post_restrictions=post_restrictions_display,
+                           post_exclusions=post_exclusions_display,
                            scoring_params=scoring_params,
                            config=cfg,
                            force_status=force_status,

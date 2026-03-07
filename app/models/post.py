@@ -31,6 +31,11 @@ ROLE_POST_RESTRICTIONS = {
     'sambatz': 'ש״ג',
 }
 
+# Roles excluded from specific posts (role → post name substring they CANNOT serve at)
+ROLE_POST_EXCLUSIONS = {
+    'commander': 'ש״ג',  # מפקד לא יכול להיות בש״ג
+}
+
 
 class Post(db.Model):
     __tablename__ = 'posts'

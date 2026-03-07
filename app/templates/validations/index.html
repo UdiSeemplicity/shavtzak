@@ -75,6 +75,14 @@
             {% endfor %}
         </div>
         {% endif %}
+        {% if post_exclusions %}
+        <div class="rules-note">
+            <strong>חסימות עמדה:</strong>
+            {% for pe in post_exclusions %}
+            <span class="restriction-badge" style="background:#fee2e2; color:#991b1b;">{{ pe.role }} &larr; {{ pe.exclusion }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
     </div>
 
     <!-- Card 2: Scoring Parameters (editable) -->
@@ -159,7 +167,7 @@
             <li>בתוך היום: <strong>סיור קודם</strong> (יותר מוגבל), אחר כך <strong>שמירה</strong></li>
             <li>בתוך סיור: משבצות נהג &larr; מפקד &larr; חייל</li>
             <li>כוננות משוכפלת אוטומטית מהסיור</li>
-            <li>סינון מועמדים: תפקיד &rarr; הגבלת עמדה &rarr; חסימות &rarr; חפיפות &rarr; מנוחה</li>
+            <li>סינון מועמדים: תפקיד &rarr; הגבלת עמדה &rarr; חסימת עמדה &rarr; חסימות &rarr; חפיפות &rarr; מנוחה</li>
             <li>הציון הנמוך ביותר מנצח (פחות משמרות + יותר מנוחה = עדיף)</li>
         </ol>
     </div>
