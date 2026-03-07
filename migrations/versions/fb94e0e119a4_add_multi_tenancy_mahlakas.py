@@ -44,7 +44,7 @@ def upgrade():
 
     # 5. Make columns NOT NULL and add FK + index
     for table in ['users', 'soldiers', 'posts', 'db_snapshots', 'week_snapshots']:
-        op.alter_column(table, 'mahlaka_id', nullable=False)
+        op.alter_column(table, 'mahlaka_id', nullable=False, existing_type=sa.Integer())
         op.create_foreign_key(
             f'fk_{table}_mahlaka_id', table, 'mahlakas',
             ['mahlaka_id'], ['id']
