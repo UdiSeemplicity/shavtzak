@@ -2489,3 +2489,56 @@ h3 {
         padding: 1rem;
     }
 }
+
+/* Draft approval banner */
+.draft-banner {
+    background: linear-gradient(135deg, #fef3c7, #fde68a);
+    border: 2px solid #f59e0b;
+    border-radius: 12px;
+    padding: 1rem 1.5rem;
+    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.25);
+}
+
+.draft-banner-content {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.draft-banner-icon {
+    font-size: 1.5rem;
+}
+
+.draft-banner-text {
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: #92400e;
+}
+
+.draft-banner-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+.draft-banner-actions .btn {
+    font-size: 0.95rem;
+    padding: 0.5rem 1.25rem;
+}
+
+@media (max-width: 600px) {
+    .draft-banner {
+        flex-direction: column;
+        text-align: center;
+    }
+    .draft-banner-actions {
+        width: 100%;
+        justify-content: center;
+    }
+}

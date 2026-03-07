@@ -15,6 +15,7 @@ class WeekSnapshot(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     trigger = db.Column(db.String(50), nullable=False)  # 'generate', 'auto_assign', 'clear'
     data = db.Column(db.Text, nullable=False)  # JSON
+    pending_approval = db.Column(db.Boolean, nullable=False, default=False)
     mahlaka_id = db.Column(db.Integer, db.ForeignKey('mahlakas.id'), nullable=False, index=True)
 
     @staticmethod

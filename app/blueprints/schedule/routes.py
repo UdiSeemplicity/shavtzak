@@ -63,6 +63,12 @@ def weekly_view():
         week_start=week_start
     ).order_by(WeekSnapshot.created_at.desc()).first()
 
+    # Check for pending draft approval
+    draft_snapshot = WeekSnapshot.query.filter_by(
+        week_start=week_start,
+        pending_approval=True,
+    ).first()
+
     return render_template('schedule/weekly.html',
                            days=days,
                            day_names=day_names,
@@ -73,7 +79,8 @@ def weekly_view():
                            next_week=next_week,
                            today=date.today(),
                            now=datetime.now(),
-                           latest_snapshot=latest_snapshot)
+                           latest_snapshot=latest_snapshot,
+                           draft_snapshot=draft_snapshot)
 
 
 @schedule_bp.route('/generate', methods=['POST'])
@@ -109,13 +116,15 @@ def auto_assign():
     time_to = time.fromisoformat(time_to_str) if time_to_str else None
     post_ids = post_ids or None
 
-    # Auto-backup before assigning
-    WeekSnapshot.save_snapshot(week_start, 'auto_assign')
+    # Save backup snapshot marked as pending approval (draft)
+    snapshot = WeekSnapshot.save_snapshot(week_start, 'auto_assign')
+    snapshot.pending_approval = True
+    db.session.commit()
 
     result = assign_week(week_start, date_from=date_from, date_to=date_to,
                          post_ids=post_ids, time_from=time_from, time_to=time_to,
                          mahlaka_id=current_user.mahlaka_id)
-    flash(f'שובצו {result.assigned_count} משמרות, {result.unassigned_count} לא שובצו (גיבוי נשמר)', 'success')
+    flash(f'טיוטת שיבוץ: {result.assigned_count} שובצו, {result.unassigned_count} לא שובצו — ממתין לאישור', 'info')
     return redirect(url_for('schedule.weekly_view', week=week_start.isoformat()))
 
 
@@ -166,6 +175,32 @@ def restore():
     count = WeekSnapshot.restore_snapshot(snapshot_id)
     flash(f'שוחזרו {count} משמרות מגיבוי', 'success')
     return redirect(url_for('schedule.weekly_view', week=snapshot.week_start.isoformat()))
+
+
+@schedule_bp.route('/approve-draft', methods=['POST'])
+@admin_required
+def approve_draft():
+    """Approve a pending auto-assign draft — assignments become live."""
+    snapshot_id = request.form.get('snapshot_id', type=int)
+    snapshot = WeekSnapshot.query.get_or_404(snapshot_id)
+    snapshot.pending_approval = False
+    db.session.commit()
+    flash('השיבוץ אושר ופורסם', 'success')
+    return redirect(url_for('schedule.weekly_view', week=snapshot.week_start.isoformat()))
+
+
+@schedule_bp.route('/reject-draft', methods=['POST'])
+@admin_required
+def reject_draft():
+    """Reject a pending auto-assign draft — restore to pre-assign state."""
+    snapshot_id = request.form.get('snapshot_id', type=int)
+    snapshot = WeekSnapshot.query.get_or_404(snapshot_id)
+    week_iso = snapshot.week_start.isoformat()
+    WeekSnapshot.restore_snapshot(snapshot.id)
+    snapshot.pending_approval = False
+    db.session.commit()
+    flash('השיבוץ נדחה — השבוע שוחזר למצב הקודם', 'warning')
+    return redirect(url_for('schedule.weekly_view', week=week_iso))
 
 
 @schedule_bp.route('/summary')
