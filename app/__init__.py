@@ -136,6 +136,58 @@ def create_app(config_name='development'):
             status = 'active' if m.is_active else 'inactive'
             click.echo(f'  [{m.id}] {m.name} ({status})')
 
+    @app.cli.command('fix-shift-dates')
+    def fix_shift_dates():
+        """Fix shift dates to use military day (06:00→06:00).
+
+        Shifts generated before the military-day fix have date=start_time.date(),
+        but post-midnight shifts (e.g., 02:00 Sunday) should have date=Saturday
+        (the cycle's base day). This command fixes those dates in-place without
+        touching assignments.
+        """
+        from app.models.shift import Shift
+        from app.models.post import Post
+        from datetime import timedelta, time as dt_time
+
+        fixed = 0
+        posts = Post.query.all()
+        post_cycle_start = {}
+        for p in posts:
+            post_cycle_start[p.id] = p.shift_start_time or dt_time(6, 0)
+
+        # Fix patrol/guard shifts: if start_time.time() < cycle_start, date should be previous day
+        all_shifts = Shift.query.all()
+        for shift in all_shifts:
+            if shift.shift_type == 'standby':
+                continue  # Handle standby separately
+
+            cycle_start = post_cycle_start.get(shift.post_id, dt_time(6, 0))
+            if cycle_start == dt_time(0, 0):
+                continue  # Cycle starts at midnight, no crossing
+
+            if shift.start_time.time() < cycle_start:
+                correct_date = shift.start_time.date() - timedelta(days=1)
+                if shift.date != correct_date:
+                    click.echo(f'  Fix {shift.post.name} {shift.start_time}: date {shift.date} → {correct_date}')
+                    shift.date = correct_date
+                    fixed += 1
+
+        # Fix standby shifts: date should match source patrol's date
+        standby_shifts = Shift.query.filter_by(shift_type='standby').all()
+        for shift in standby_shifts:
+            if shift.source_shift_id:
+                source = Shift.query.get(shift.source_shift_id)
+                if source and shift.date != source.date:
+                    click.echo(f'  Fix standby {shift.start_time}: date {shift.date} → {source.date}')
+                    shift.date = source.date
+                    fixed += 1
+
+        if fixed:
+            db.session.commit()
+            click.echo(f'Fixed {fixed} shift dates.')
+        else:
+            click.echo('All shift dates are correct, nothing to fix.')
+
     # Data export/import commands
     from data_sync import register_commands
     register_commands(app)
