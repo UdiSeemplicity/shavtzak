@@ -9,7 +9,9 @@ from app.models.post import Post, PostRoleRequirement
 from app.models.soldier import Soldier
 from app.models.snapshot import WeekSnapshot
 from app.services.schedule_generator import generate_week_shifts
-from app.services.assignment_engine import assign_week, MINIMUM_REST_HOURS
+from app.services.assignment_engine import assign_week
+from app.models.mahlaka_config import get_config
+from flask_login import current_user
 from datetime import date, datetime, time, timedelta
 from collections import defaultdict
 
@@ -111,7 +113,8 @@ def auto_assign():
     WeekSnapshot.save_snapshot(week_start, 'auto_assign')
 
     result = assign_week(week_start, date_from=date_from, date_to=date_to,
-                         post_ids=post_ids, time_from=time_from, time_to=time_to)
+                         post_ids=post_ids, time_from=time_from, time_to=time_to,
+                         mahlaka_id=current_user.mahlaka_id)
     flash(f'שובצו {result.assigned_count} משמרות, {result.unassigned_count} לא שובצו (גיבוי נשמר)', 'success')
     return redirect(url_for('schedule.weekly_view', week=week_start.isoformat()))
 
@@ -169,6 +172,7 @@ def restore():
 @admin_required
 def weekly_summary():
     """Weekly assignment summary — admin only."""
+    cfg = get_config(current_user.mahlaka_id)
     week_param = request.args.get('week')
     if week_param:
         week_start = date.fromisoformat(week_param)
@@ -287,7 +291,7 @@ def weekly_summary():
             end_time = assgn[i].shift.end_time
             start_time = assgn[i + 1].shift.start_time
             rest_hours = (start_time - end_time).total_seconds() / 3600
-            if rest_hours < MINIMUM_REST_HOURS:
+            if rest_hours < cfg.minimum_rest_hours:
                 rest_violations.append({
                     'name': f"{sol.first_name} {sol.last_name}",
                     'rest_hours': round(rest_hours, 1),
@@ -336,16 +340,16 @@ def weekly_summary():
     if rest_violations:
         recommendations.append({
             'type': 'warning',
-            'text': f'{len(rest_violations)} הפרות מנוחה (פחות מ-{MINIMUM_REST_HOURS} שעות) — מומלץ לבדוק ולהחליף ידנית',
+            'text': f'{len(rest_violations)} הפרות מנוחה (פחות מ-{cfg.minimum_rest_hours} שעות) — מומלץ לבדוק ולהחליף ידנית',
         })
 
-    if max_shifts - min_shifts > 3 and shift_counts_excl_sambatz:
+    if max_shifts - min_shifts > cfg.imbalance_threshold and shift_counts_excl_sambatz:
         recommendations.append({
             'type': 'warning',
             'text': f'פער עומסים: {min_shifts}-{max_shifts} משמרות — מומלץ לאזן ידנית',
         })
 
-    high_conc = [s for s in soldier_stats if s['concentration'] >= 85 and s['role'] != 'sambatz']
+    high_conc = [s for s in soldier_stats if s['concentration'] >= cfg.concentration_threshold and s['role'] != 'sambatz']
     if high_conc:
         names = ', '.join([s['name'] for s in high_conc])
         recommendations.append({

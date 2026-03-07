@@ -13,7 +13,7 @@ def create_app(config_name='development'):
     migrate.init_app(app, db)
     login_manager.init_app(app)
 
-    from app.models import soldier, post, shift, assignment, user, mahlaka  # noqa: F401
+    from app.models import soldier, post, shift, assignment, user, mahlaka, mahlaka_config  # noqa: F401
 
     from app.models.user import User
     from app.models.mahlaka import Mahlaka
@@ -117,8 +117,13 @@ def create_app(config_name='development'):
             return
         mah = Mahlaka(name=name)
         db.session.add(mah)
+        db.session.flush()
+        # Auto-create scheduling config with defaults
+        from app.models.mahlaka_config import MahlakaConfig
+        cfg = MahlakaConfig(mahlaka_id=mah.id)
+        db.session.add(cfg)
         db.session.commit()
-        click.echo(f'Mahlaka "{name}" created (id={mah.id}).')
+        click.echo(f'Mahlaka "{name}" created (id={mah.id}) with default scheduling config.')
 
     @app.cli.command('list-mahlakas')
     def list_mahlakas():

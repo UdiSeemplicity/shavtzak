@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}הגדרות שיבוץ - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>הגדרות שיבוץ: {{ current_user.mahlaka.name }}</h1>
+</div>
+
+<form method="POST" class="form-card">
+    <h3>פרמטרים כלליים</h3>
+    <div class="form-group">
+        <label for="minimum_rest_hours">שעות מנוחה מינימלית בין משמרות</label>
+        <input type="number" id="minimum_rest_hours" name="minimum_rest_hours"
+               value="{{ config.minimum_rest_hours }}" min="0" step="1">
+    </div>
+    <div class="form-group">
+        <label for="history_window_days">חלון היסטוריה לחישוב עומס (ימים)</label>
+        <input type="number" id="history_window_days" name="history_window_days"
+               value="{{ config.history_window_days }}" min="1" step="1">
+    </div>
+
+    <h3>משקולות שיבוץ</h3>
+    <div class="form-group">
+        <label for="weight_total_shifts">עונש משמרות כוללות (שוויוניות)</label>
+        <input type="number" id="weight_total_shifts" name="weight_total_shifts"
+               value="{{ config.weight_total_shifts }}" min="0" step="0.5">
+    </div>
+    <div class="form-group">
+        <label for="weight_type_shifts">עונש סוג משמרת (שמירה/סיור)</label>
+        <input type="number" id="weight_type_shifts" name="weight_type_shifts"
+               value="{{ config.weight_type_shifts }}" min="0" step="0.5">
+    </div>
+    <div class="form-group">
+        <label for="weight_rest_per_hour">בונוס שעת מנוחה (מקס 48 שעות)</label>
+        <input type="number" id="weight_rest_per_hour" name="weight_rest_per_hour"
+               value="{{ config.weight_rest_per_hour }}" min="0" step="0.1">
+    </div>
+    <div class="form-group">
+        <label for="weight_post_repeat">עונש חזרה על עמדה (גיוון)</label>
+        <input type="number" id="weight_post_repeat" name="weight_post_repeat"
+               value="{{ config.weight_post_repeat }}" min="0" step="0.5">
+    </div>
+    <div class="form-group">
+        <label for="weight_post_concentration">עונש ריכוז עמדה (ריכוז גבוה)</label>
+        <input type="number" id="weight_post_concentration" name="weight_post_concentration"
+               value="{{ config.weight_post_concentration }}" min="0" step="0.5">
+    </div>
+    <div class="form-group">
+        <label for="weight_restricted_role">עדיפות תפקיד מוגבל (סמב"צ)</label>
+        <input type="number" id="weight_restricted_role" name="weight_restricted_role"
+               value="{{ config.weight_restricted_role }}" min="0" step="1">
+    </div>
+    <div class="form-group">
+        <label for="weight_tired_penalty">עונש חייל עייף (חוסר מנוחה)</label>
+        <input type="number" id="weight_tired_penalty" name="weight_tired_penalty"
+               value="{{ config.weight_tired_penalty }}" min="0" step="1">
+    </div>
+    <div class="form-group">
+        <label for="tiebreaker_max">שובר שוויון אקראי (מקסימום)</label>
+        <input type="number" id="tiebreaker_max" name="tiebreaker_max"
+               value="{{ config.tiebreaker_max }}" min="0" step="0.1">
+    </div>
+
+    <h3>סף התרעה</h3>
+    <div class="form-group">
+        <label for="concentration_threshold">סף ריכוז עמדה (%)</label>
+        <input type="number" id="concentration_threshold" name="concentration_threshold"
+               value="{{ config.concentration_threshold }}" min="0" max="100" step="1">
+    </div>
+    <div class="form-group">
+        <label for="imbalance_threshold">סף חוסר איזון (הפרש משמרות)</label>
+        <input type="number" id="imbalance_threshold" name="imbalance_threshold"
+               value="{{ config.imbalance_threshold }}" min="1" step="1">
+    </div>
+
+    <div class="form-actions">
+        <button type="submit" class="btn btn-primary">שמור הגדרות</button>
+        <a href="{{ url_for('mahlakas.list_mahlakas') }}" class="btn">ביטול</a>
+    </div>
+</form>
+
+<form method="POST" action="{{ url_for('mahlakas.reset_settings') }}"
+      onsubmit="return confirm('לאפס את כל ההגדרות לברירת מחדל?')" style="margin-top: 1rem;">
+    <button type="submit" class="btn btn-danger">איפוס לברירת מחדל</button>
+</form>
+{% endblock %}

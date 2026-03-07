@@ -9,14 +9,9 @@ from app.models.post import (
     Post, PostRoleRequirement,
     ROLE_LABELS, REQUIREMENT_ROLE_LABELS, REQUIREMENT_ROLE_MAP, ROLE_POST_RESTRICTIONS,
 )
-from app.services.assignment_engine import (
-    MINIMUM_REST_HOURS, HISTORY_WINDOW_DAYS,
-    WEIGHT_TOTAL_SHIFTS, WEIGHT_TYPE_SHIFTS,
-    WEIGHT_REST_PER_HOUR, WEIGHT_NEGATIVE_PREF,
-    WEIGHT_POSITIVE_PREF, WEIGHT_POST_REPEAT,
-    WEIGHT_POST_CONCENTRATION, TIEBREAKER_MAX,
-)
+from app.models.mahlaka_config import get_config
 from app.auth_utils import admin_required
+from flask_login import current_user
 from datetime import datetime, date, timedelta
 from collections import Counter
 
@@ -283,16 +278,17 @@ def index():
             'restriction': 'רק בעמדות {}'.format(post_substr),
         })
 
-    # ── Scoring params ──
+    # ── Scoring params (from per-mahlaka config) ──
+    cfg = get_config(current_user.mahlaka_id)
     scoring_params = [
-        {'name': 'MINIMUM_REST_HOURS', 'value': MINIMUM_REST_HOURS, 'desc': 'שעות מנוחה מינימלית בין משמרות'},
-        {'name': 'HISTORY_WINDOW_DAYS', 'value': HISTORY_WINDOW_DAYS, 'desc': 'ימים אחורה לחישוב עומס'},
-        {'name': 'WEIGHT_TOTAL_SHIFTS', 'value': WEIGHT_TOTAL_SHIFTS, 'desc': 'עונש לכל משמרת בהיסטוריה'},
-        {'name': 'WEIGHT_TYPE_SHIFTS', 'value': WEIGHT_TYPE_SHIFTS, 'desc': 'עונש לכל משמרת מאותו סוג (שמירה/סיור)'},
-        {'name': 'WEIGHT_POST_REPEAT', 'value': WEIGHT_POST_REPEAT, 'desc': 'עונש לכל משמרת באותה עמדה (גיוון עמדות)'},
-        {'name': 'WEIGHT_POST_CONCENTRATION', 'value': WEIGHT_POST_CONCENTRATION, 'desc': 'עונש ריכוז — אחוז גבוה באותה עמדה מעלה עונש בריבוע'},
-        {'name': 'WEIGHT_REST_PER_HOUR', 'value': WEIGHT_REST_PER_HOUR, 'desc': 'בונוס לכל שעת מנוחה (מקסימום 48 שעות)'},
-        {'name': 'TIEBREAKER_MAX', 'value': TIEBREAKER_MAX, 'desc': 'גורם אקראי למניעת שוויון'},
+        {'name': 'minimum_rest_hours', 'value': cfg.minimum_rest_hours, 'desc': 'שעות מנוחה מינימלית בין משמרות'},
+        {'name': 'history_window_days', 'value': cfg.history_window_days, 'desc': 'ימים אחורה לחישוב עומס'},
+        {'name': 'weight_total_shifts', 'value': cfg.weight_total_shifts, 'desc': 'עונש לכל משמרת בהיסטוריה'},
+        {'name': 'weight_type_shifts', 'value': cfg.weight_type_shifts, 'desc': 'עונש לכל משמרת מאותו סוג (שמירה/סיור)'},
+        {'name': 'weight_post_repeat', 'value': cfg.weight_post_repeat, 'desc': 'עונש לכל משמרת באותה עמדה (גיוון עמדות)'},
+        {'name': 'weight_post_concentration', 'value': cfg.weight_post_concentration, 'desc': 'עונש ריכוז — אחוז גבוה באותה עמדה מעלה עונש בריבוע'},
+        {'name': 'weight_rest_per_hour', 'value': cfg.weight_rest_per_hour, 'desc': 'בונוס לכל שעת מנוחה (מקסימום 48 שעות)'},
+        {'name': 'tiebreaker_max', 'value': cfg.tiebreaker_max, 'desc': 'גורם אקראי למניעת שוויון'},
     ]
 
     # Force status

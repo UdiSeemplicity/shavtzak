@@ -1,4 +1,5 @@
 import random
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import List, Dict, Optional, NamedTuple, Set
 from app.extensions import db
@@ -7,6 +8,7 @@ from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
 from app.models.post import REQUIREMENT_ROLE_MAP, ROLE_POST_RESTRICTIONS
 
+# Default values (kept as module-level constants for backward compatibility)
 MINIMUM_REST_HOURS = 8
 HISTORY_WINDOW_DAYS = 11
 WEIGHT_TOTAL_SHIFTS = 10.0
@@ -19,6 +21,41 @@ WEIGHT_POST_CONCENTRATION = 15.0
 WEIGHT_RESTRICTED_ROLE = 30.0
 WEIGHT_TIRED_PENALTY = 50.0
 TIEBREAKER_MAX = 0.5
+
+
+@dataclass
+class SchedulingConfig:
+    """Per-mahlaka scheduling configuration. Loaded from DB or defaults."""
+    minimum_rest_hours: int = 8
+    history_window_days: int = 11
+    weight_total_shifts: float = 10.0
+    weight_type_shifts: float = 5.0
+    weight_rest_per_hour: float = 0.5
+    weight_post_repeat: float = 8.0
+    weight_post_concentration: float = 15.0
+    weight_restricted_role: float = 30.0
+    weight_tired_penalty: float = 50.0
+    tiebreaker_max: float = 0.5
+
+
+def _load_scheduling_config(mahlaka_id: Optional[int]) -> SchedulingConfig:
+    """Load SchedulingConfig from DB for the given mahlaka, or return defaults."""
+    if mahlaka_id is None:
+        return SchedulingConfig()
+    from app.models.mahlaka_config import get_config
+    cfg = get_config(mahlaka_id)
+    return SchedulingConfig(
+        minimum_rest_hours=cfg.minimum_rest_hours,
+        history_window_days=cfg.history_window_days,
+        weight_total_shifts=cfg.weight_total_shifts,
+        weight_type_shifts=cfg.weight_type_shifts,
+        weight_rest_per_hour=cfg.weight_rest_per_hour,
+        weight_post_repeat=cfg.weight_post_repeat,
+        weight_post_concentration=cfg.weight_post_concentration,
+        weight_restricted_role=cfg.weight_restricted_role,
+        weight_tired_penalty=cfg.weight_tired_penalty,
+        tiebreaker_max=cfg.tiebreaker_max,
+    )
 
 
 class SoldierHistory:
@@ -85,10 +122,14 @@ def _get_standby_for_patrol(shift_id, week_start, week_end):
 
 def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                  post_ids: List[int] = None,
-                 time_from: time = None, time_to: time = None) -> AssignmentResult:
+                 time_from: time = None, time_to: time = None,
+                 mahlaka_id: int = None) -> AssignmentResult:
     """Auto-assign soldiers to unassigned shifts, with optional date/post/time filters."""
     week_end = week_start + timedelta(days=7)
     now = datetime.now()
+
+    # Load per-mahlaka scheduling config
+    sc = _load_scheduling_config(mahlaka_id)
 
     # Apply date filters (date_to is inclusive)
     actual_start = date_from or week_start
@@ -151,7 +192,7 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
     soldiers = Soldier.query.filter_by(is_active=True, is_available=True, is_at_home=False).all()
 
     # Build history (exclude standby from workload counting)
-    history = _build_history(soldiers, week_start)
+    history = _build_history(soldiers, week_start, sc)
 
     # Build constraint index
     constraints = SoldierConstraint.query.filter(
@@ -188,7 +229,7 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
             for _ in range(count):
                 best = _find_best_candidate(
                     shift, soldiers, blocked, history, assigned_intervals,
-                    acceptable_roles=acceptable_roles,
+                    acceptable_roles=acceptable_roles, sc=sc,
                 )
                 if best:
                     assignment = ShiftAssignment(
@@ -278,10 +319,11 @@ def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int]
     return count
 
 
-def _build_history(soldiers: List[Soldier], week_start: date) -> Dict[int, SoldierHistory]:
+def _build_history(soldiers: List[Soldier], week_start: date,
+                   sc: SchedulingConfig) -> Dict[int, SoldierHistory]:
     """Build shift history for each soldier from the last N days.
     Excludes standby from workload counting but includes standby end times for rest calc."""
-    cutoff = datetime.combine(week_start - timedelta(days=HISTORY_WINDOW_DAYS), datetime.min.time())
+    cutoff = datetime.combine(week_start - timedelta(days=sc.history_window_days), datetime.min.time())
     history: Dict[int, SoldierHistory] = {}
 
     for soldier in soldiers:
@@ -364,7 +406,8 @@ def _has_overlap(soldier_id: int, shift: Shift, assigned_intervals: Dict[int, Li
 
 
 def _has_enough_rest(soldier_id: int, shift: Shift, history: Dict[int, SoldierHistory],
-                     assigned_intervals: Dict[int, List[tuple]]) -> bool:
+                     assigned_intervals: Dict[int, List[tuple]],
+                     sc: SchedulingConfig) -> bool:
     """Check if soldier has had enough rest before this shift."""
     last_end = history[soldier_id].last_shift_end
 
@@ -378,10 +421,11 @@ def _has_enough_rest(soldier_id: int, shift: Shift, history: Dict[int, SoldierHi
         return True
 
     hours_rest = (shift.start_time - last_end).total_seconds() / 3600
-    return hours_rest >= MINIMUM_REST_HOURS
+    return hours_rest >= sc.minimum_rest_hours
 
 
-def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory, post_id: int) -> float:
+def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory,
+                   post_id: int, sc: SchedulingConfig) -> float:
     """Compute assignment score. Lower = better candidate.
 
     Priority: post diversity > rest > fairness (total shifts).
@@ -389,34 +433,34 @@ def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory
     score = 0.0
 
     # Fairness: penalize soldiers with more total shifts (equality)
-    score += history_entry.total_shift_count * WEIGHT_TOTAL_SHIFTS
+    score += history_entry.total_shift_count * sc.weight_total_shifts
 
     # Type balance: spread guard/patrol evenly per soldier
     if shift.shift_type == 'guard':
-        score += history_entry.guard_count * WEIGHT_TYPE_SHIFTS
+        score += history_entry.guard_count * sc.weight_type_shifts
     else:
-        score += history_entry.patrol_count * WEIGHT_TYPE_SHIFTS
+        score += history_entry.patrol_count * sc.weight_type_shifts
 
     same_post_count = history_entry.post_counts.get(post_id, 0)
 
     if soldier.role in ROLE_POST_RESTRICTIONS:
         # Restricted roles (e.g., sambatz → ש"ג only): exempt from post diversity
         # penalties since they can't diversify. Give them priority at their post.
-        score -= WEIGHT_RESTRICTED_ROLE
+        score -= sc.weight_restricted_role
     else:
         # Post diversity: penalize repeating the same post (linear)
-        score += same_post_count * WEIGHT_POST_REPEAT
+        score += same_post_count * sc.weight_post_repeat
 
         # Post concentration: harsh penalty for high % of shifts at the same post
         if history_entry.total_shift_count > 0:
             concentration = same_post_count / history_entry.total_shift_count
-            score += (concentration ** 2) * same_post_count * WEIGHT_POST_CONCENTRATION
+            score += (concentration ** 2) * same_post_count * sc.weight_post_concentration
 
     if history_entry.last_shift_end and history_entry.last_shift_end < shift.start_time:
         hours_rest = (shift.start_time - history_entry.last_shift_end).total_seconds() / 3600
-        score -= min(hours_rest, 48) * WEIGHT_REST_PER_HOUR
+        score -= min(hours_rest, 48) * sc.weight_rest_per_hour
 
-    score += random.uniform(0, TIEBREAKER_MAX)
+    score += random.uniform(0, sc.tiebreaker_max)
     return score
 
 
@@ -427,12 +471,16 @@ def _find_best_candidate(
     history: Dict[int, SoldierHistory],
     assigned_intervals: Dict[int, List[tuple]],
     acceptable_roles: Optional[Set[str]] = None,
+    sc: SchedulingConfig = None,
 ) -> Optional[Soldier]:
     """Find the best soldier for a shift based on scoring and optional role filter.
 
     Two-pass approach: first try soldiers with enough rest, then fall back to
     tired soldiers if no rested candidate exists — every post must be manned.
     """
+    if sc is None:
+        sc = SchedulingConfig()
+
     rested_candidates = []
     tired_candidates = []
 
@@ -452,13 +500,13 @@ def _find_best_candidate(
         if _has_overlap(soldier.id, shift, assigned_intervals):
             continue
 
-        score = _compute_score(soldier, shift, history[soldier.id], shift.post_id)
+        score = _compute_score(soldier, shift, history[soldier.id], shift.post_id, sc)
 
-        if _has_enough_rest(soldier.id, shift, history, assigned_intervals):
+        if _has_enough_rest(soldier.id, shift, history, assigned_intervals, sc):
             rested_candidates.append((soldier, score))
         else:
             # Tired soldiers get a penalty but are still considered
-            tired_candidates.append((soldier, score + WEIGHT_TIRED_PENALTY))
+            tired_candidates.append((soldier, score + sc.weight_tired_penalty))
 
     # Prefer rested soldiers; fall back to tired ones if none available
     candidates = rested_candidates if rested_candidates else tired_candidates
