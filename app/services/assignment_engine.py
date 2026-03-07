@@ -6,7 +6,7 @@ from app.extensions import db
 from app.models.soldier import Soldier, SoldierConstraint
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
-from app.models.post import REQUIREMENT_ROLE_MAP, ROLE_POST_RESTRICTIONS, ROLE_POST_EXCLUSIONS
+from app.models.post import REQUIREMENT_ROLE_MAP, ROLE_POST_EXCLUSIONS
 
 # Default values (kept as module-level constants for backward compatibility)
 MINIMUM_REST_HOURS = 8
@@ -443,8 +443,8 @@ def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory
 
     same_post_count = history_entry.post_counts.get(post_id, 0)
 
-    if soldier.role in ROLE_POST_RESTRICTIONS:
-        # Restricted roles (e.g., sambatz → ש"ג only): exempt from post diversity
+    if soldier.restricted_to_post_id is not None:
+        # Soldiers restricted to a specific post: exempt from post diversity
         # penalties since they can't diversify. Give them priority at their post.
         score -= sc.weight_restricted_role
     else:
@@ -490,10 +490,9 @@ def _find_best_candidate(
         # Role filter
         if acceptable_roles is not None and soldier.role not in acceptable_roles:
             continue
-        # Post restriction: some roles can only serve at specific posts
-        if soldier.role in ROLE_POST_RESTRICTIONS:
-            allowed_post = ROLE_POST_RESTRICTIONS[soldier.role]
-            if allowed_post not in post_name:
+        # Per-soldier post restriction: soldier can only serve at a specific post
+        if soldier.restricted_to_post_id is not None:
+            if shift.post_id != soldier.restricted_to_post_id:
                 continue
         # Post exclusion: some roles cannot serve at specific posts
         if soldier.role in ROLE_POST_EXCLUSIONS:

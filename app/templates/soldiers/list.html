@@ -30,6 +30,9 @@
                 {% if soldier.id in blocked_ids %}
                 <span class="block-badge" title="יש חסימה פעילה או עתידית">חסום</span>
                 {% endif %}
+                {% if soldier.restricted_to_post %}
+                <span class="block-badge" style="background:#fee2e2; color:#991b1b;" title="מוגבל לעמדה: {{ soldier.restricted_to_post.name }}">{{ soldier.restricted_to_post.name }}</span>
+                {% endif %}
             </td>
             <td>
                 {% if soldier.role == 'commander' %}מפקד

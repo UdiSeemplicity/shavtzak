@@ -69,9 +69,9 @@
         </table>
         {% if post_restrictions %}
         <div class="rules-note">
-            <strong>הגבלות עמדה:</strong>
+            <strong>חיילים מוגבלים לעמדה:</strong>
             {% for pr in post_restrictions %}
-            <span class="restriction-badge">{{ pr.role }} &larr; {{ pr.restriction }}</span>
+            <span class="restriction-badge">{{ pr.soldier }} &larr; רק ב{{ pr.post }}</span>
             {% endfor %}
         </div>
         {% endif %}
@@ -167,7 +167,7 @@
             <li>בתוך היום: <strong>סיור קודם</strong> (יותר מוגבל), אחר כך <strong>שמירה</strong></li>
             <li>בתוך סיור: משבצות נהג &larr; מפקד &larr; חייל</li>
             <li>כוננות משוכפלת אוטומטית מהסיור</li>
-            <li>סינון מועמדים: תפקיד &rarr; הגבלת עמדה &rarr; חסימת עמדה &rarr; חסימות &rarr; חפיפות &rarr; מנוחה</li>
+            <li>סינון מועמדים: תפקיד &rarr; הגבלת חייל לעמדה &rarr; חסימת תפקיד מעמדה &rarr; חסימות &rarr; חפיפות &rarr; מנוחה</li>
             <li>הציון הנמוך ביותר מנצח (פחות משמרות + יותר מנוחה = עדיף)</li>
         </ol>
     </div>

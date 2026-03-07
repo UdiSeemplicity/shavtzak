@@ -5,6 +5,7 @@ from app.extensions import db
 from app.models.soldier import Soldier, SoldierConstraint
 from app.models.assignment import ShiftAssignment
 from app.models.shift import Shift
+from app.models.post import Post
 from datetime import datetime, date, timedelta, time
 
 
@@ -32,18 +33,21 @@ def list_soldiers():
 @soldiers_bp.route('/new', methods=['GET', 'POST'])
 def new_soldier():
     if request.method == 'POST':
+        restricted = request.form.get('restricted_to_post_id')
         soldier = Soldier(
             first_name=request.form['first_name'],
             last_name=request.form['last_name'],
             phone=request.form.get('phone', ''),
             role=request.form.get('role', 'soldier'),
             notes=request.form.get('notes', ''),
+            restricted_to_post_id=int(restricted) if restricted else None,
         )
         db.session.add(soldier)
         db.session.commit()
         flash('החייל נוסף בהצלחה', 'success')
         return redirect(url_for('soldiers.list_soldiers'))
-    return render_template('soldiers/form.html', soldier=None)
+    posts = Post.query.filter_by(is_active=True).order_by(Post.name).all()
+    return render_template('soldiers/form.html', soldier=None, posts=posts)
 
 
 @soldiers_bp.route('/<int:soldier_id>')
@@ -71,15 +75,18 @@ def detail(soldier_id):
 def edit_soldier(soldier_id):
     soldier = Soldier.query.get_or_404(soldier_id)
     if request.method == 'POST':
+        restricted = request.form.get('restricted_to_post_id')
         soldier.first_name = request.form['first_name']
         soldier.last_name = request.form['last_name']
         soldier.phone = request.form.get('phone', '')
         soldier.role = request.form.get('role', 'soldier')
         soldier.notes = request.form.get('notes', '')
+        soldier.restricted_to_post_id = int(restricted) if restricted else None
         db.session.commit()
         flash('פרטי החייל עודכנו', 'success')
         return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
-    return render_template('soldiers/form.html', soldier=soldier)
+    posts = Post.query.filter_by(is_active=True).order_by(Post.name).all()
+    return render_template('soldiers/form.html', soldier=soldier, posts=posts)
 
 
 @soldiers_bp.route('/<int:soldier_id>/delete', methods=['POST'])

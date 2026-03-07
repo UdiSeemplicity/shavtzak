@@ -39,6 +39,16 @@
     </div>
 
     <div class="form-group">
+        <label for="restricted_to_post_id">הגבלה לעמדה ספציפית</label>
+        <select id="restricted_to_post_id" name="restricted_to_post_id">
+            <option value="">ללא הגבלה (כל העמדות)</option>
+            {% for post in posts %}
+            <option value="{{ post.id }}" {{ 'selected' if soldier and soldier.restricted_to_post_id == post.id }}>{{ post.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <div class="form-group">
         <label for="notes">הערות</label>
         <textarea id="notes" name="notes" rows="3">{{ soldier.notes if soldier else '' }}</textarea>
     </div>

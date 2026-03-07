@@ -8,7 +8,7 @@ from app.models.assignment import ShiftAssignment
 from app.models.post import (
     Post, PostRoleRequirement,
     ROLE_LABELS, REQUIREMENT_ROLE_LABELS, REQUIREMENT_ROLE_MAP,
-    ROLE_POST_RESTRICTIONS, ROLE_POST_EXCLUSIONS,
+    ROLE_POST_EXCLUSIONS,
 )
 from app.models.mahlaka_config import get_config, DEFAULTS
 from app.auth_utils import admin_required
@@ -271,11 +271,16 @@ def index():
             'roles': ', '.join(ROLE_LABELS.get(r, r) for r in sorted(soldier_roles)),
         })
 
+    # Per-soldier post restrictions
+    restricted_soldiers = Soldier.query.filter(
+        Soldier.is_active == True,
+        Soldier.restricted_to_post_id.isnot(None),
+    ).all()
     post_restrictions_display = []
-    for role, post_substr in ROLE_POST_RESTRICTIONS.items():
+    for s in restricted_soldiers:
         post_restrictions_display.append({
-            'role': ROLE_LABELS.get(role, role),
-            'restriction': 'רק בעמדות {}'.format(post_substr),
+            'soldier': s.full_name,
+            'post': s.restricted_to_post.name if s.restricted_to_post else '?',
         })
 
     post_exclusions_display = []

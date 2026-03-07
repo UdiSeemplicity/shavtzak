@@ -23,6 +23,12 @@
             <span class="detail-label">טלפון</span>
             <span class="detail-value">{{ soldier.phone or '-' }}</span>
         </div>
+        {% if soldier.restricted_to_post %}
+        <div class="detail-item">
+            <span class="detail-label">מוגבל לעמדה</span>
+            <span class="detail-value"><strong style="color:#991b1b;">{{ soldier.restricted_to_post.name }}</strong></span>
+        </div>
+        {% endif %}
         <div class="detail-item">
             <span class="detail-label">זמינות</span>
             <span class="detail-value">

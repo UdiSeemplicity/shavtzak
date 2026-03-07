@@ -25,12 +25,6 @@ REQUIREMENT_ROLE_MAP = {
     'soldier': {'soldier', 'commander', 'officer', 'driver'},  # any role can fill generic slot (not sambatz)
 }
 
-# Roles restricted to specific posts (post name substring → allowed roles)
-# sambatz can ONLY be assigned to ש״ג
-ROLE_POST_RESTRICTIONS = {
-    'sambatz': 'ש״ג',
-}
-
 # Roles excluded from specific posts (role → post name substring they CANNOT serve at)
 ROLE_POST_EXCLUSIONS = {
     'commander': 'ש״ג',  # מפקד לא יכול להיות בש״ג
