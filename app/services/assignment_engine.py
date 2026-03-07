@@ -6,7 +6,7 @@ from app.extensions import db
 from app.models.soldier import Soldier, SoldierConstraint
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
-from app.models.post import REQUIREMENT_ROLE_MAP, ROLE_POST_EXCLUSIONS
+from app.models.post import REQUIREMENT_ROLE_MAP as DEFAULT_REQUIREMENT_ROLE_MAP, ROLE_POST_EXCLUSIONS
 
 # Default values (kept as module-level constants for backward compatibility)
 MINIMUM_REST_HOURS = 8
@@ -75,7 +75,7 @@ class AssignmentResult(NamedTuple):
     unassigned_shifts: List[int]
 
 
-def compute_role_slots(post, current_assignments):
+def compute_role_slots(post, current_assignments, role_map=None):
     """Compute unfilled role slots for a patrol post.
 
     Returns list of (role_key, count) pairs for roles still needing soldiers.
@@ -83,6 +83,9 @@ def compute_role_slots(post, current_assignments):
     """
     if not post.role_requirements:
         return []
+
+    if role_map is None:
+        role_map = DEFAULT_REQUIREMENT_ROLE_MAP
 
     # Build remaining counts from requirements
     remaining = {}
@@ -96,7 +99,7 @@ def compute_role_slots(post, current_assignments):
         # Try specific roles first (driver, commander_officer)
         for req_role in ('driver', 'commander_officer'):
             if req_role in remaining and remaining[req_role] > 0:
-                if soldier_role in REQUIREMENT_ROLE_MAP[req_role]:
+                if soldier_role in role_map.get(req_role, set()):
                     remaining[req_role] -= 1
                     matched = True
                     break
@@ -132,6 +135,13 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
 
     # Load per-mahlaka scheduling config
     sc = _load_scheduling_config(mahlaka_id)
+
+    # Load dynamic role map from DB (falls back to defaults if no mahlaka)
+    if mahlaka_id:
+        from app.models.role import get_role_map
+        role_map = get_role_map(mahlaka_id)
+    else:
+        role_map = DEFAULT_REQUIREMENT_ROLE_MAP
 
     # Apply date filters (date_to is inclusive)
     actual_start = date_from or week_start
@@ -172,7 +182,7 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
 
         if shift.shift_type == 'patrol' and shift.post.role_requirements:
             # Role-based slots for patrol posts
-            role_slots = compute_role_slots(shift.post, current_assignments)
+            role_slots = compute_role_slots(shift.post, current_assignments, role_map)
             if role_slots:
                 shifts_needing_assignment.append((shift, role_slots))
         else:
@@ -224,7 +234,7 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
         for role_key, count in role_slots:
             # Determine acceptable soldier roles for this slot
             if role_key is not None:
-                acceptable_roles = REQUIREMENT_ROLE_MAP[role_key]
+                acceptable_roles = role_map.get(role_key, set())
             else:
                 acceptable_roles = None  # any role OK
 

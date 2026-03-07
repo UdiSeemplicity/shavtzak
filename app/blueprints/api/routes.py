@@ -6,7 +6,8 @@ from app.extensions import db
 from app.models.soldier import Soldier
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
-from app.models.post import ROLE_LABELS, REQUIREMENT_ROLE_LABELS
+from app.models.post import REQUIREMENT_ROLE_LABELS
+from app.models.role import get_role_labels
 from app.services.assignment_engine import compute_role_slots
 from datetime import datetime, timedelta, date as date_type, time as time_type
 
@@ -79,12 +80,13 @@ def available_soldiers(shift_id):
             for _ in range(count)
         ]
 
+    role_labels = get_role_labels(current_user.mahlaka_id)
     return jsonify({
         'soldiers': [{
             'id': s.id,
             'full_name': s.full_name,
             'role': s.role,
-            'role_label': ROLE_LABELS.get(s.role, s.role),
+            'role_label': role_labels.get(s.role, s.role),
         } for s in soldiers],
         'needed_roles': needed_roles,
     })

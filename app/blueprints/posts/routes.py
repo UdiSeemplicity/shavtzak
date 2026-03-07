@@ -2,7 +2,7 @@ from flask import render_template, request, redirect, url_for, flash, abort
 from flask_login import login_required, current_user
 from app.blueprints.posts import posts_bp
 from app.extensions import db
-from app.models.post import Post, PostRoleRequirement, ROLE_LABELS, REQUIREMENT_ROLE_LABELS
+from app.models.post import Post, PostRoleRequirement, REQUIREMENT_ROLE_LABELS
 from app.models.shift import Shift, ShiftTemplate
 from app.models.assignment import ShiftAssignment
 from datetime import time

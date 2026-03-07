@@ -43,7 +43,64 @@
     {% endfor %}
 </div>
 
-<!-- ── Section B: Assignment Rules ── -->
+<!-- ── Section B: Role Management ── -->
+<h2>ניהול תפקידים</h2>
+
+<div class="rules-grid">
+    <!-- Card: Roles List + Add -->
+    <div class="rules-card">
+        <h3>תפקידי חיילים</h3>
+        <p class="rules-desc">תפקידים שניתן לשייך לחיילים — ניתן להוסיף תפקידים חדשים</p>
+        <table class="rules-table">
+            <thead>
+                <tr>
+                    <th>מפתח</th>
+                    <th>תיאור</th>
+                    <th>משבצת דרישה</th>
+                    <th>פעולות</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for role in roles_list %}
+                <tr>
+                    <td><code>{{ role.key }}</code></td>
+                    <td>{{ role.label }}</td>
+                    <td>{{ requirement_role_labels.get(role.requirement_slot, role.requirement_slot) }}</td>
+                    <td>
+                        <form method="POST" action="{{ url_for('validations.delete_role', role_id=role.id) }}" class="inline-form">
+                            <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm('למחוק את תפקיד {{ role.label }}?')">מחק</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <div style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;">
+            <h4>הוסף תפקיד חדש</h4>
+            <form method="POST" action="{{ url_for('validations.add_role') }}" style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: flex-end;">
+                <div class="form-group" style="margin-bottom:0">
+                    <label for="role_key">מפתח (אנגלית)</label>
+                    <input type="text" id="role_key" name="role_key" required placeholder="medic" style="width:120px" pattern="[a-z_]+" title="אותיות קטנות באנגלית וקו תחתון בלבד">
+                </div>
+                <div class="form-group" style="margin-bottom:0">
+                    <label for="role_label">תיאור (עברית)</label>
+                    <input type="text" id="role_label" name="role_label" required placeholder="חובש" style="width:120px">
+                </div>
+                <div class="form-group" style="margin-bottom:0">
+                    <label for="requirement_slot">משבצת דרישה</label>
+                    <select id="requirement_slot" name="requirement_slot" style="width:160px">
+                        <option value="soldier">חיילים</option>
+                        <option value="commander_officer">מפקדים/קצינים</option>
+                        <option value="driver">נהגים</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary" style="margin-bottom:0">הוסף</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ── Section C: Assignment Rules ── -->
 <h2>חוקי שיבוץ</h2>
 
 <div class="rules-grid">

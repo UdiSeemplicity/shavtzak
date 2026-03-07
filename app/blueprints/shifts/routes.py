@@ -3,7 +3,8 @@ from flask_login import login_required, current_user
 from app.blueprints.shifts import shifts_bp
 from app.extensions import db
 from app.models.shift import ShiftTemplate, Shift
-from app.models.post import Post, ROLE_LABELS, REQUIREMENT_ROLE_LABELS
+from app.models.post import Post, REQUIREMENT_ROLE_LABELS
+from app.models.role import get_role_labels
 from datetime import time
 
 
@@ -92,6 +93,7 @@ def edit_template(template_id):
 @shifts_bp.route('/<int:shift_id>')
 def shift_detail(shift_id):
     shift = Shift.query.get_or_404(shift_id)
+    role_labels = get_role_labels(current_user.mahlaka_id)
     return render_template('shifts/detail.html', shift=shift,
-                           role_labels=ROLE_LABELS,
+                           role_labels=role_labels,
                            requirement_role_labels=REQUIREMENT_ROLE_LABELS)

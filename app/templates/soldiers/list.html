@@ -34,13 +34,7 @@
                 <span class="block-badge" style="background:#fee2e2; color:#991b1b;" title="מוגבל לעמדה: {{ soldier.restricted_to_post.name }}">{{ soldier.restricted_to_post.name }}</span>
                 {% endif %}
             </td>
-            <td>
-                {% if soldier.role == 'commander' %}מפקד
-                {% elif soldier.role == 'officer' %}קצין
-                {% elif soldier.role == 'driver' %}נהג
-                {% elif soldier.role == 'sambatz' %}סמבץ
-                {% else %}חייל{% endif %}
-            </td>
+            <td>{{ role_labels.get(soldier.role, soldier.role) }}</td>
             <td>{{ soldier.phone or '-' }}</td>
             <td>
                 <button class="btn-toggle {% if soldier.is_available %}active{% endif %}"
@@ -76,13 +70,7 @@
             {% if soldier.id in blocked_ids %}
             <span class="block-badge">חסום</span>
             {% endif %}
-            <span class="soldier-card-role">
-                {% if soldier.role == 'commander' %}מפקד
-                {% elif soldier.role == 'officer' %}קצין
-                {% elif soldier.role == 'driver' %}נהג
-                {% elif soldier.role == 'sambatz' %}סמבץ
-                {% else %}חייל{% endif %}
-            </span>
+            <span class="soldier-card-role">{{ role_labels.get(soldier.role, soldier.role) }}</span>
         </div>
         {% if soldier.phone %}
         <div class="soldier-card-phone">

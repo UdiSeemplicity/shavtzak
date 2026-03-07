@@ -88,10 +88,7 @@
             <td>{{ loop.index }}</td>
             <td>
                 <strong>{{ stat.soldier.full_name }}</strong>
-                {% if stat.soldier.role == 'driver' %}<span class="role-badge">נהג</span>{% endif %}
-                {% if stat.soldier.role == 'commander' %}<span class="role-badge">מפקד</span>{% endif %}
-                {% if stat.soldier.role == 'officer' %}<span class="role-badge">קצין</span>{% endif %}
-                {% if stat.soldier.role == 'sambatz' %}<span class="role-badge">סמבץ</span>{% endif %}
+                {% if stat.soldier.role != 'soldier' %}<span class="role-badge">{{ role_labels.get(stat.soldier.role, stat.soldier.role) }}</span>{% endif %}
             </td>
             <td>
                 {% if stat.soldier.is_at_home %}
@@ -130,10 +127,7 @@
     <div class="soldier-card {% if stat.soldier.is_at_home %}at-home-card{% endif %}" data-name="{{ stat.soldier.full_name }}">
         <div class="soldier-card-header">
             <span class="soldier-card-name">{{ stat.soldier.full_name }}</span>
-            {% if stat.soldier.role == 'driver' %}<span class="role-badge">נהג</span>{% endif %}
-            {% if stat.soldier.role == 'commander' %}<span class="role-badge">מפקד</span>{% endif %}
-            {% if stat.soldier.role == 'officer' %}<span class="role-badge">קצין</span>{% endif %}
-            {% if stat.soldier.role == 'sambatz' %}<span class="role-badge">סמבץ</span>{% endif %}
+            {% if stat.soldier.role != 'soldier' %}<span class="role-badge">{{ role_labels.get(stat.soldier.role, stat.soldier.role) }}</span>{% endif %}
             <span class="soldier-card-role">
                 {% if stat.soldier.is_at_home %}<span class="status-badge home">בבית</span>
                 {% elif not stat.soldier.is_available %}<span class="status-badge unavail">לא זמין</span>

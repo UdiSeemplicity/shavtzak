@@ -7,9 +7,10 @@ from app.models.shift import Shift, ShiftTemplate
 from app.models.assignment import ShiftAssignment
 from app.models.post import (
     Post, PostRoleRequirement,
-    ROLE_LABELS, REQUIREMENT_ROLE_LABELS, REQUIREMENT_ROLE_MAP,
+    REQUIREMENT_ROLE_LABELS,
     ROLE_POST_EXCLUSIONS,
 )
+from app.models.role import Role, get_role_labels, get_roles_list, get_role_map
 from app.models.mahlaka_config import get_config, DEFAULTS
 from app.auth_utils import admin_required
 from datetime import datetime, date, timedelta
@@ -263,12 +264,17 @@ def index():
     warning_count = sum(1 for c in checks if c['status'] == 'warning')
     ok_count = sum(1 for c in checks if c['status'] == 'ok')
 
+    # ── Dynamic roles from DB ──
+    dynamic_role_labels = get_role_labels(current_user.mahlaka_id)
+    dynamic_role_map = get_role_map(current_user.mahlaka_id)
+    roles_list = get_roles_list(current_user.mahlaka_id)
+
     # ── Role mapping for display ──
     role_mapping_display = []
-    for req_role, soldier_roles in REQUIREMENT_ROLE_MAP.items():
+    for req_role, soldier_roles in dynamic_role_map.items():
         role_mapping_display.append({
             'requirement': REQUIREMENT_ROLE_LABELS.get(req_role, req_role),
-            'roles': ', '.join(ROLE_LABELS.get(r, r) for r in sorted(soldier_roles)),
+            'roles': ', '.join(dynamic_role_labels.get(r, r) for r in sorted(soldier_roles)),
         })
 
     # Per-soldier post restrictions
@@ -286,7 +292,7 @@ def index():
     post_exclusions_display = []
     for role, post_substr in ROLE_POST_EXCLUSIONS.items():
         post_exclusions_display.append({
-            'role': ROLE_LABELS.get(role, role),
+            'role': dynamic_role_labels.get(role, role),
             'exclusion': 'לא יכול להיות ב{}'.format(post_substr),
         })
 
@@ -326,7 +332,9 @@ def index():
                            scoring_params=scoring_params,
                            config=cfg,
                            force_status=force_status,
-                           role_labels=ROLE_LABELS)
+                           role_labels=dynamic_role_labels,
+                           roles_list=roles_list,
+                           requirement_role_labels=REQUIREMENT_ROLE_LABELS)
 
 
 @validations_bp.route('/save-settings', methods=['POST'])
@@ -361,4 +369,53 @@ def reset_settings():
         setattr(cfg, key, default_val)
     db.session.commit()
     flash('הגדרות שיבוץ אופסו לברירת מחדל', 'success')
+    return redirect(url_for('validations.index'))
+
+
+@validations_bp.route('/roles/add', methods=['POST'])
+@admin_required
+def add_role():
+    """Add a new soldier role."""
+    key = request.form.get('role_key', '').strip().lower()
+    label = request.form.get('role_label', '').strip()
+    requirement_slot = request.form.get('requirement_slot', 'soldier')
+
+    if not key or not label:
+        flash('יש למלא מפתח ותיאור לתפקיד', 'error')
+        return redirect(url_for('validations.index'))
+
+    # Check for duplicate key
+    existing = Role.query.filter_by(key=key, mahlaka_id=current_user.mahlaka_id).first()
+    if existing:
+        flash(f'תפקיד עם מפתח "{key}" כבר קיים', 'error')
+        return redirect(url_for('validations.index'))
+
+    role = Role(
+        key=key,
+        label=label,
+        requirement_slot=requirement_slot,
+        mahlaka_id=current_user.mahlaka_id,
+    )
+    db.session.add(role)
+    db.session.commit()
+    flash(f'תפקיד "{label}" נוסף בהצלחה', 'success')
+    return redirect(url_for('validations.index'))
+
+
+@validations_bp.route('/roles/<int:role_id>/delete', methods=['POST'])
+@admin_required
+def delete_role(role_id):
+    """Delete a soldier role (only if no soldiers use it)."""
+    role = Role.query.get_or_404(role_id)
+
+    # Check if any soldiers use this role
+    soldiers_with_role = Soldier.query.filter_by(role=role.key, is_active=True).count()
+    if soldiers_with_role > 0:
+        flash(f'לא ניתן למחוק תפקיד "{role.label}" — {soldiers_with_role} חיילים משתמשים בו', 'error')
+        return redirect(url_for('validations.index'))
+
+    label = role.label
+    db.session.delete(role)
+    db.session.commit()
+    flash(f'תפקיד "{label}" נמחק', 'success')
     return redirect(url_for('validations.index'))

@@ -1,11 +1,12 @@
 from flask import render_template, request
-from flask_login import login_required
+from flask_login import login_required, current_user
 from app.blueprints.analytics import analytics_bp
 from app.extensions import db
 from app.models.soldier import Soldier
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
 from app.models.post import Post
+from app.models.role import get_role_labels
 from datetime import datetime, timedelta
 
 
@@ -114,6 +115,7 @@ def overview():
                 'bar_pct': round(v / max_post_hours * 100),
             })
 
+    role_labels = get_role_labels(current_user.mahlaka_id)
     return render_template('analytics/overview.html',
                            soldier_stats=soldier_stats,
                            total_all_hours=total_all_hours,
@@ -123,7 +125,8 @@ def overview():
                            unavailable_count=unavailable_count,
                            active_count=len(soldiers),
                            post_stats=post_stats,
-                           range_param=range_param)
+                           range_param=range_param,
+                           role_labels=role_labels)
 
 
 @analytics_bp.route('/soldier/<int:soldier_id>')
@@ -207,6 +210,7 @@ def soldier_detail(soldier_id):
                 'bar_pct': round(v / max_ph * 100),
             })
 
+    role_labels = get_role_labels(current_user.mahlaka_id)
     return render_template('analytics/soldier_detail.html',
                            soldier=soldier,
                            total_hours=total_hours,
@@ -220,4 +224,5 @@ def soldier_detail(soldier_id):
                            night_count=night_count,
                            post_hours=post_hours,
                            shift_list=shift_list,
-                           range_param=range_param)
+                           range_param=range_param,
+                           role_labels=role_labels)

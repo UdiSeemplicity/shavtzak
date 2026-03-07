@@ -29,11 +29,9 @@
         <div class="form-group">
             <label for="role">תפקיד</label>
             <select id="role" name="role">
-                <option value="soldier" {{ 'selected' if not soldier or soldier.role == 'soldier' }}>חייל</option>
-                <option value="commander" {{ 'selected' if soldier and soldier.role == 'commander' }}>מפקד</option>
-                <option value="officer" {{ 'selected' if soldier and soldier.role == 'officer' }}>קצין</option>
-                <option value="driver" {{ 'selected' if soldier and soldier.role == 'driver' }}>נהג</option>
-                <option value="sambatz" {{ 'selected' if soldier and soldier.role == 'sambatz' }}>סמבץ</option>
+                {% for role in roles %}
+                <option value="{{ role.key }}" {{ 'selected' if (soldier and soldier.role == role.key) or (not soldier and role.key == 'soldier') }}>{{ role.label }}</option>
+                {% endfor %}
             </select>
         </div>
     </div>

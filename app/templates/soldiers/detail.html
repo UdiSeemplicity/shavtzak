@@ -11,13 +11,7 @@
     <div class="detail-grid">
         <div class="detail-item">
             <span class="detail-label">תפקיד</span>
-            <span class="detail-value">
-                {% if soldier.role == 'commander' %}מפקד
-                {% elif soldier.role == 'officer' %}קצין
-                {% elif soldier.role == 'driver' %}נהג
-                {% elif soldier.role == 'sambatz' %}סמבץ
-                {% else %}חייל{% endif %}
-            </span>
+            <span class="detail-value">{{ role_labels.get(soldier.role, soldier.role) }}</span>
         </div>
         <div class="detail-item">
             <span class="detail-label">טלפון</span>

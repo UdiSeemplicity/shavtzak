@@ -6,6 +6,7 @@ from app.models.soldier import Soldier, SoldierConstraint
 from app.models.assignment import ShiftAssignment
 from app.models.shift import Shift
 from app.models.post import Post
+from app.models.role import get_role_labels, get_roles_list
 from app.services.assignment_engine import remove_conflicting_assignments
 from datetime import datetime, date, timedelta, time
 
@@ -28,7 +29,9 @@ def list_soldiers():
             if c.constraint_type == 'unavailable' and (c.end_time > now or c.is_recurring):
                 blocked_ids.add(s.id)
                 break
-    return render_template('soldiers/list.html', soldiers=soldiers, blocked_ids=blocked_ids)
+    role_labels = get_role_labels(current_user.mahlaka_id)
+    return render_template('soldiers/list.html', soldiers=soldiers, blocked_ids=blocked_ids,
+                           role_labels=role_labels)
 
 
 @soldiers_bp.route('/new', methods=['GET', 'POST'])
@@ -48,7 +51,8 @@ def new_soldier():
         flash('החייל נוסף בהצלחה', 'success')
         return redirect(url_for('soldiers.list_soldiers'))
     posts = Post.query.filter_by(is_active=True).order_by(Post.name).all()
-    return render_template('soldiers/form.html', soldier=None, posts=posts)
+    roles = get_roles_list(current_user.mahlaka_id)
+    return render_template('soldiers/form.html', soldier=None, posts=posts, roles=roles)
 
 
 @soldiers_bp.route('/<int:soldier_id>')
@@ -66,10 +70,12 @@ def detail(soldier_id):
     # Sort: active by start_time ascending, past by end_time descending
     active_constraints.sort(key=lambda c: c.start_time)
     past_constraints.sort(key=lambda c: c.end_time, reverse=True)
+    role_labels = get_role_labels(current_user.mahlaka_id)
     return render_template('soldiers/detail.html', soldier=soldier,
                            now=now,
                            active_constraints=active_constraints,
-                           past_constraints=past_constraints)
+                           past_constraints=past_constraints,
+                           role_labels=role_labels)
 
 
 @soldiers_bp.route('/<int:soldier_id>/edit', methods=['GET', 'POST'])
@@ -87,7 +93,8 @@ def edit_soldier(soldier_id):
         flash('פרטי החייל עודכנו', 'success')
         return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
     posts = Post.query.filter_by(is_active=True).order_by(Post.name).all()
-    return render_template('soldiers/form.html', soldier=soldier, posts=posts)
+    roles = get_roles_list(current_user.mahlaka_id)
+    return render_template('soldiers/form.html', soldier=soldier, posts=posts, roles=roles)
 
 
 @soldiers_bp.route('/<int:soldier_id>/delete', methods=['POST'])
