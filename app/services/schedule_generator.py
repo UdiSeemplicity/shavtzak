@@ -39,10 +39,15 @@ def generate_week_shifts(week_start: date) -> int:
             while current_start < cycle_end:
                 current_end = current_start + timedelta(hours=duration_hours)
 
-                # Skip if shift already exists
+                # Use shift_date (cycle base day) as the date, not current_start.date().
+                # Military day runs 06:00→06:00, so post-midnight shifts (e.g., 02:00 Sun)
+                # belong to the previous day's cycle (Saturday).
+                # This ensures all shifts stay within date < week_end filters.
+
+                # Skip if shift already exists (check by post + start_time,
+                # ignore date to handle existing data from before this fix)
                 existing = Shift.query.filter_by(
                     post_id=post.id,
-                    date=current_start.date(),
                     start_time=current_start,
                 ).first()
 
@@ -52,7 +57,7 @@ def generate_week_shifts(week_start: date) -> int:
                         shift_type=shift_type,
                         start_time=current_start,
                         end_time=current_end,
-                        date=current_start.date(),
+                        date=shift_date,
                     )
                     db.session.add(shift)
                     count += 1
@@ -102,12 +107,6 @@ def _generate_standby_shifts(week_start: date, week_end: date) -> int:
             standby_start = patrol.end_time
             standby_end = standby_start + duration
 
-            # Skip if standby would go beyond the week
-            # Use > (not >=) because Saturday night patrols spill into Sunday
-            # and their standby legitimately starts on week_end date
-            if standby_start.date() > week_end:
-                continue
-
             # Skip if standby already exists for this slot
             existing = Shift.query.filter_by(
                 post_id=standby_post.id,
@@ -122,7 +121,7 @@ def _generate_standby_shifts(week_start: date, week_end: date) -> int:
                 shift_type='standby',
                 start_time=standby_start,
                 end_time=standby_end,
-                date=standby_start.date(),
+                date=patrol.date,  # Same "military day" as the source patrol
                 source_shift_id=patrol.id,
             )
             db.session.add(standby)
