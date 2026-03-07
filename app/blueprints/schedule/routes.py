@@ -56,7 +56,7 @@ def weekly_view():
         schedule_grid[shift.post_id][shift.date].append(shift)
     for post_id in schedule_grid:
         for d in schedule_grid[post_id]:
-            schedule_grid[post_id][d].sort(key=lambda s: s.start_time)
+            schedule_grid[post_id][d].sort(key=lambda s: s.start_time.time())
 
     # Latest snapshot for this week (for restore button)
     latest_snapshot = WeekSnapshot.query.filter_by(
