@@ -365,17 +365,25 @@ def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int]
 
     count = 0
     for standby in standby_shifts:
-        # Skip if already has assignments
-        existing = ShiftAssignment.query.filter_by(
-            shift_id=standby.id, status='assigned'
-        ).count()
-        if existing > 0:
-            continue
-
-        # Copy assignments from the source patrol shift
+        # Get source patrol assignments
         source_assignments = ShiftAssignment.query.filter_by(
             shift_id=standby.source_shift_id, status='assigned'
         ).all()
+        source_soldier_ids = {sa.soldier_id for sa in source_assignments}
+
+        # Get current standby assignments
+        existing_assignments = ShiftAssignment.query.filter_by(
+            shift_id=standby.id, status='assigned'
+        ).all()
+        existing_soldier_ids = {ea.soldier_id for ea in existing_assignments}
+
+        # Skip if already in sync
+        if source_soldier_ids == existing_soldier_ids:
+            continue
+
+        # Clear stale standby assignments and re-copy from patrol
+        for ea in existing_assignments:
+            db.session.delete(ea)
 
         for sa in source_assignments:
             assignment = ShiftAssignment(
