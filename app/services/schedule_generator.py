@@ -103,7 +103,9 @@ def _generate_standby_shifts(week_start: date, week_end: date) -> int:
             standby_end = standby_start + duration
 
             # Skip if standby would go beyond the week
-            if standby_start.date() >= week_end:
+            # Use > (not >=) because Saturday night patrols spill into Sunday
+            # and their standby legitimately starts on week_end date
+            if standby_start.date() > week_end:
                 continue
 
             # Skip if standby already exists for this slot
