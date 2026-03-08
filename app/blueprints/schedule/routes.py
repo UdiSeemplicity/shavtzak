@@ -69,9 +69,6 @@ def weekly_view():
         pending_approval=True,
     ).first()
 
-    # Load config for weather display coordinates
-    cfg = get_config(current_user.mahlaka_id)
-
     return render_template('schedule/weekly.html',
                            days=days,
                            day_names=day_names,
@@ -83,9 +80,7 @@ def weekly_view():
                            today=date.today(),
                            now=datetime.now(),
                            latest_snapshot=latest_snapshot,
-                           draft_snapshot=draft_snapshot,
-                           base_latitude=cfg.base_latitude,
-                           base_longitude=cfg.base_longitude)
+                           draft_snapshot=draft_snapshot)
 
 
 @schedule_bp.route('/generate', methods=['POST'])

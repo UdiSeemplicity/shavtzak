@@ -96,10 +96,7 @@
             </div>
             {% if day_shifts %}
                 {% for shift in day_shifts %}
-                <div class="mobile-shift-block {% if shift.shift_type == 'standby' %}standby{% elif shift.assignments | length >= shift.post.total_soldiers_required %}assigned{% elif shift.assignments %}partial{% else %}unassigned{% endif %} {% if shift.is_locked %}locked{% endif %} {% if shift.end_time <= now %}shift-past{% elif shift.start_time <= now and shift.end_time > now %}shift-active{% else %}shift-future{% endif %}"
-                     data-start-hour="{{ shift.start_time.strftime('%Y-%m-%dT%H:00') }}"
-                     data-lat="{{ post.latitude or base_latitude }}"
-                     data-lon="{{ post.longitude or base_longitude }}">
+                <div class="mobile-shift-block {% if shift.shift_type == 'standby' %}standby{% elif shift.assignments | length >= shift.post.total_soldiers_required %}assigned{% elif shift.assignments %}partial{% else %}unassigned{% endif %} {% if shift.is_locked %}locked{% endif %} {% if shift.end_time <= now %}shift-past{% elif shift.start_time <= now and shift.end_time > now %}shift-active{% else %}shift-future{% endif %}">
                     {% if current_user.is_admin %}
                     <input type="checkbox" class="shift-checkbox" value="{{ shift.id }}" onclick="event.stopPropagation(); toggleShiftSelection(this)">
                     {% endif %}
@@ -151,10 +148,7 @@
                 {% if day_shifts %}
                     {% for shift in day_shifts %}
                     <div class="shift-block {% if shift.shift_type == 'standby' %}standby{% elif shift.assignments | length >= shift.post.total_soldiers_required %}assigned{% elif shift.assignments %}partial{% else %}unassigned{% endif %} {% if shift.is_locked %}locked{% endif %} {% if shift.end_time <= now %}shift-past{% elif shift.start_time <= now and shift.end_time > now %}shift-active{% else %}shift-future{% endif %}"
-                         data-shift-id="{{ shift.id }}"
-                         data-start-hour="{{ shift.start_time.strftime('%Y-%m-%dT%H:00') }}"
-                         data-lat="{{ post.latitude or base_latitude }}"
-                         data-lon="{{ post.longitude or base_longitude }}">
+                         data-shift-id="{{ shift.id }}">
                         {% if current_user.is_admin %}
                         <input type="checkbox" class="shift-checkbox" value="{{ shift.id }}" onclick="event.stopPropagation(); toggleShiftSelection(this)">
                         {% endif %}
@@ -269,76 +263,3 @@
 {% endif %}
 {% endblock %}
 
-{% block extra_js %}
-<script>
-(function() {
-    const WEEK_START = '{{ week_start.isoformat() }}';
-    const WEEK_END = '{{ days[-1].isoformat() }}';
-
-    // WMO weather code → emoji icon
-    function weatherIcon(code) {
-        if (code === 0) return '☀️';
-        if (code <= 2) return '🌤️';
-        if (code === 3) return '☁️';
-        if (code <= 48) return '🌫️';
-        if (code <= 55) return '🌦️';
-        if (code <= 67) return '🌧️';
-        if (code <= 77) return '🌨️';
-        if (code <= 82) return '🌧️';
-        if (code <= 86) return '🌨️';
-        if (code <= 99) return '⛈️';
-        return '';
-    }
-
-    // Collect unique lat/lon pairs from all shift blocks
-    const allBlocks = document.querySelectorAll('.shift-block[data-start-hour], .mobile-shift-block[data-start-hour]');
-    const locationMap = {};  // "lat,lon" → [elements]
-    allBlocks.forEach(el => {
-        const key = `${el.dataset.lat},${el.dataset.lon}`;
-        if (!locationMap[key]) locationMap[key] = [];
-        locationMap[key].push(el);
-    });
-
-    // Fetch weather for each unique location
-    Object.keys(locationMap).forEach(key => {
-        const [lat, lon] = key.split(',');
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-            `&hourly=temperature_2m,weather_code&timezone=Asia%2FJerusalem` +
-            `&start_date=${WEEK_START}&end_date=${WEEK_END}`;
-
-        fetch(url)
-            .then(r => r.json())
-            .then(data => {
-                if (!data.hourly) return;
-                // Build lookup: "2026-03-08T22:00" → {temp, code}
-                const lookup = {};
-                const times = data.hourly.time;
-                const temps = data.hourly.temperature_2m;
-                const codes = data.hourly.weather_code;
-                for (let i = 0; i < times.length; i++) {
-                    lookup[times[i]] = { temp: Math.round(temps[i]), code: codes[i] };
-                }
-
-                // Inject weather into shift blocks for this location
-                locationMap[key].forEach(el => {
-                    const hour = el.dataset.startHour;
-                    const w = lookup[hour];
-                    if (!w) return;
-                    const icon = weatherIcon(w.code);
-                    const div = document.createElement('div');
-                    div.className = 'shift-weather';
-                    div.textContent = `${icon} ${w.temp}°`;
-                    div.title = `${w.temp}°C`;
-                    const timeDiv = el.querySelector('.shift-time, .mobile-shift-time');
-                    if (timeDiv) {
-                        timeDiv.after(div);
-                    } else {
-                        el.prepend(div);
-                    }
-                });
-            })
-            .catch(() => { /* Weather unavailable — fail silently */ });
-    });
-})();
-</script>
-{% endblock %}

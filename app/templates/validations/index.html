@@ -272,27 +272,6 @@
                 </table>
             </div>
 
-            <!-- Group 6: Base Location -->
-            <div class="param-group">
-                <div class="param-group-title">מיקום בסיס</div>
-                <div class="param-group-desc">קורדינטות הבסיס לתצוגת מזג אוויר בלוח המשמרות. ניתן לעדכן בכל פעם שהיחידה זזה</div>
-                <table class="rules-table">
-                    <thead><tr><th>הגדרה</th><th>הסבר</th><th>ערך</th></tr></thead>
-                    <tbody>
-                        <tr>
-                            <td><strong>קו רוחב (Latitude)</strong></td>
-                            <td class="param-hint">למציאת הקורדינטות: פתח Google Maps, לחץ ימני על המיקום, והקורדינטות יופיעו</td>
-                            <td><input type="number" name="base_latitude" value="{{ config.base_latitude }}" min="-90" max="90" step="0.01" style="width:100px"></td>
-                        </tr>
-                        <tr>
-                            <td><strong>קו אורך (Longitude)</strong></td>
-                            <td class="param-hint">המספר השני שמופיע ב-Google Maps</td>
-                            <td><input type="number" name="base_longitude" value="{{ config.base_longitude }}" min="-180" max="180" step="0.01" style="width:100px"></td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-
             <div style="margin-top: 1rem; display: flex; gap: 0.5rem;">
                 <button type="submit" class="btn btn-primary">שמור הגדרות</button>
             </div>

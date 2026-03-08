@@ -46,14 +46,6 @@ def _parse_shift_settings(post):
     post.shift_duration_hours = int(request.form.get('shift_duration_hours', 4))
 
 
-def _parse_location(post):
-    """Parse optional latitude/longitude from form."""
-    lat = request.form.get('latitude', '').strip()
-    lon = request.form.get('longitude', '').strip()
-    post.latitude = float(lat) if lat else None
-    post.longitude = float(lon) if lon else None
-
-
 @posts_bp.route('/new', methods=['GET', 'POST'])
 def new_post():
     if request.method == 'POST':
@@ -65,7 +57,7 @@ def new_post():
             soldiers_required=int(request.form.get('soldiers_required', 1)),
         )
         _parse_shift_settings(post)
-        _parse_location(post)
+
         db.session.add(post)
         db.session.flush()  # get post.id before adding requirements
 
@@ -86,7 +78,7 @@ def edit_post(post_id):
         post.post_type = request.form['post_type']
         post.description = request.form.get('description', '')
         _parse_shift_settings(post)
-        _parse_location(post)
+
 
         if post.post_type == 'patrol':
             _save_role_requirements(post)

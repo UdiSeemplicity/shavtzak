@@ -18,8 +18,6 @@ DEFAULTS = {
     'concentration_threshold': 85,
     'imbalance_threshold': 3,
     'standby_counts_as_rest': False,
-    'base_latitude': 31.25,
-    'base_longitude': 34.79,
 }
 
 
@@ -51,10 +49,6 @@ class MahlakaConfig(db.Model):
     # Validation thresholds
     concentration_threshold = db.Column(db.Integer, nullable=False, default=85)
     imbalance_threshold = db.Column(db.Integer, nullable=False, default=3)
-
-    # Base location (for weather display)
-    base_latitude = db.Column(db.Float, nullable=False, default=31.25)
-    base_longitude = db.Column(db.Float, nullable=False, default=34.79)
 
     created_at = db.Column(db.DateTime, nullable=False,
                            default=lambda: datetime.now(timezone.utc))

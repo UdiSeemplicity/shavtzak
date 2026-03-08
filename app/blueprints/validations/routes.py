@@ -356,8 +356,6 @@ def save_settings():
     cfg.tiebreaker_max = float(request.form.get('tiebreaker_max', 0.5))
     cfg.concentration_threshold = int(request.form.get('concentration_threshold', 85))
     cfg.imbalance_threshold = int(request.form.get('imbalance_threshold', 3))
-    cfg.base_latitude = float(request.form.get('base_latitude', 31.25))
-    cfg.base_longitude = float(request.form.get('base_longitude', 34.79))
     db.session.commit()
     flash('הגדרות שיבוץ עודכנו בהצלחה', 'success')
     return redirect(url_for('validations.index'))

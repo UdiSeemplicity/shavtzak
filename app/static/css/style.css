@@ -595,15 +595,6 @@ a:hover {
     text-align: center;
 }
 
-.shift-weather {
-    font-size: 0.7rem;
-    color: #6b7280;
-    text-align: center;
-    line-height: 1.2;
-    margin-top: 0.1rem;
-    direction: ltr;
-}
-
 .shift-soldier {
     font-size: 0.8rem;
     margin-top: 0.2rem;
