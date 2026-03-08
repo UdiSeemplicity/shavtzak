@@ -329,6 +329,8 @@ def remove_conflicting_assignments(soldier_id: int, constraint_start: datetime,
 
     removed_count = 0
     affected_week_starts = set()
+    affected_post_ids = set()
+    affected_dates = set()
 
     with db.session.no_autoflush:
         for assignment in conflicting:
@@ -337,6 +339,8 @@ def remove_conflicting_assignments(soldier_id: int, constraint_start: datetime,
             # Track the week this shift belongs to (Monday of that week)
             week_start = shift.date - timedelta(days=shift.date.weekday())
             affected_week_starts.add(week_start)
+            affected_post_ids.add(shift.post_id)
+            affected_dates.add(shift.date)
 
             # If this is a patrol shift, also remove from linked standby
             if shift.shift_type == 'patrol':
@@ -359,11 +363,18 @@ def remove_conflicting_assignments(soldier_id: int, constraint_start: datetime,
 
     db.session.flush()
 
-    # Re-assign for each affected week
+    # Re-assign only the vacated shifts (not the whole week)
     reassigned_count = 0
-    for ws in sorted(affected_week_starts):
-        result = assign_week(ws, mahlaka_id=mahlaka_id)
-        reassigned_count += result.assigned_count
+    if affected_dates:
+        date_from = min(affected_dates)
+        date_to = max(affected_dates)
+        for ws in sorted(affected_week_starts):
+            result = assign_week(
+                ws, date_from=date_from, date_to=date_to,
+                post_ids=list(affected_post_ids),
+                mahlaka_id=mahlaka_id,
+            )
+            reassigned_count += result.assigned_count
 
     return (removed_count, reassigned_count)
 
