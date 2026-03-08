@@ -470,14 +470,25 @@ def _assign_standby_shifts(date_start: date, date_end: date) -> int:
         if source_soldier_ids == existing_soldier_ids:
             continue
 
-        # Clear stale standby assignments and re-copy from patrol
-        for ea in existing_assignments:
-            db.session.delete(ea)
+        # Differential sync: only remove/add what changed
+        # (delete-all then re-add causes MySQL duplicate key errors)
+        to_remove = existing_soldier_ids - source_soldier_ids
+        to_add = source_soldier_ids - existing_soldier_ids
 
-        for sa in source_assignments:
+        # Remove soldiers no longer in patrol
+        for ea in existing_assignments:
+            if ea.soldier_id in to_remove:
+                db.session.delete(ea)
+
+        # Flush deletes before inserts to avoid unique constraint violation
+        if to_remove:
+            db.session.flush()
+
+        # Add soldiers from patrol that aren't on standby yet
+        for soldier_id in to_add:
             assignment = ShiftAssignment(
                 shift_id=standby.id,
-                soldier_id=sa.soldier_id,
+                soldier_id=soldier_id,
                 assigned_by='auto',
             )
             db.session.add(assignment)
