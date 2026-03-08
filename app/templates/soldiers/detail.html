@@ -290,20 +290,35 @@ fullDayCheckbox.addEventListener('change', function() {
 });
 
 // When start date changes and full-day is checked, auto-set times
+// But if the user explicitly set a non-midnight time, uncheck full-day instead
 blockStart.addEventListener('change', function() {
     if (fullDayCheckbox.checked && this.value) {
-        const dateStr = this.value.split('T')[0];
-        this.value = dateStr + 'T00:00';
-        if (!blockEnd.value) {
-            blockEnd.value = dateStr + 'T23:59';
+        const parts = this.value.split('T');
+        const dateStr = parts[0];
+        const timeStr = parts[1] || '00:00';
+        if (timeStr !== '00:00') {
+            // User explicitly set a specific time — disable full day mode
+            fullDayCheckbox.checked = false;
+        } else {
+            this.value = dateStr + 'T00:00';
+            if (!blockEnd.value) {
+                blockEnd.value = dateStr + 'T23:59';
+            }
         }
     }
 });
 
 blockEnd.addEventListener('change', function() {
     if (fullDayCheckbox.checked && this.value) {
-        const dateStr = this.value.split('T')[0];
-        this.value = dateStr + 'T23:59';
+        const parts = this.value.split('T');
+        const dateStr = parts[0];
+        const timeStr = parts[1] || '23:59';
+        if (timeStr !== '23:59') {
+            // User explicitly set a specific time — disable full day mode
+            fullDayCheckbox.checked = false;
+        } else {
+            this.value = dateStr + 'T23:59';
+        }
     }
 });
 
