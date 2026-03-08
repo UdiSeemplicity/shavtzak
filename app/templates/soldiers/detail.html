@@ -23,6 +23,12 @@
             <span class="detail-value"><strong style="color:#991b1b;">{{ soldier.restricted_to_post.name }}</strong></span>
         </div>
         {% endif %}
+        {% if soldier.onboarding_until and soldier.onboarding_until > now %}
+        <div class="detail-item">
+            <span class="detail-label">קליטה</span>
+            <span class="detail-value"><span class="block-badge" style="background:#dbeafe; color:#1e40af;">עד {{ soldier.onboarding_until.strftime('%d/%m/%Y') }}</span></span>
+        </div>
+        {% endif %}
         <div class="detail-item">
             <span class="detail-label">זמינות</span>
             <span class="detail-value">

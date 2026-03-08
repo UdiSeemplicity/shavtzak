@@ -38,6 +38,7 @@ class SchedulingConfig:
     weight_tired_penalty: float = 50.0
     tiebreaker_max: float = 0.5
     standby_counts_as_rest: bool = False
+    onboarding_duration_days: int = 7
 
 
 def _load_scheduling_config(mahlaka_id: Optional[int]) -> SchedulingConfig:
@@ -59,6 +60,7 @@ def _load_scheduling_config(mahlaka_id: Optional[int]) -> SchedulingConfig:
         weight_tired_penalty=cfg.weight_tired_penalty,
         tiebreaker_max=cfg.tiebreaker_max,
         standby_counts_as_rest=cfg.standby_counts_as_rest,
+        onboarding_duration_days=cfg.onboarding_duration_days,
     )
 
 
@@ -418,9 +420,12 @@ def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int]
 def _build_history(soldiers: List[Soldier], week_start: date,
                    sc: SchedulingConfig) -> Dict[int, SoldierHistory]:
     """Build shift history for each soldier from the last N days.
-    Excludes standby from workload counting but includes standby end times for rest calc."""
+    Excludes standby from workload counting but includes standby end times for rest calc.
+    Onboarding soldiers get their counts seeded with the team average."""
     cutoff = datetime.combine(week_start - timedelta(days=sc.history_window_days), datetime.min.time())
+    now = datetime.now()
     history: Dict[int, SoldierHistory] = {}
+    onboarding_ids: List[int] = []
 
     for soldier in soldiers:
         h = SoldierHistory()
@@ -451,6 +456,30 @@ def _build_history(soldiers: List[Soldier], week_start: date,
             if h.last_shift_end is None or a.shift.end_time > h.last_shift_end:
                 h.last_shift_end = a.shift.end_time
         history[soldier.id] = h
+
+        if soldier.onboarding_until and soldier.onboarding_until > now:
+            onboarding_ids.append(soldier.id)
+
+    # Seed onboarding soldiers with team average counts so they aren't
+    # flooded with shifts. Only override workload counts — keep real
+    # last_shift_end and post_counts for rest/diversity tracking.
+    if onboarding_ids:
+        non_onboarding = [h for sid, h in history.items() if sid not in onboarding_ids]
+        if non_onboarding:
+            n = len(non_onboarding)
+            avg_total = sum(h.total_shift_count for h in non_onboarding) / n
+            avg_guard = sum(h.guard_count for h in non_onboarding) / n
+            avg_patrol = sum(h.patrol_count for h in non_onboarding) / n
+            avg_night = sum(h.night_count for h in non_onboarding) / n
+
+            for sid in onboarding_ids:
+                h = history[sid]
+                # Use the higher of actual count or team average — don't reduce
+                # a soldier's score if they somehow already have more shifts
+                h.total_shift_count = max(h.total_shift_count, round(avg_total))
+                h.guard_count = max(h.guard_count, round(avg_guard))
+                h.patrol_count = max(h.patrol_count, round(avg_patrol))
+                h.night_count = max(h.night_count, round(avg_night))
 
     return history
 

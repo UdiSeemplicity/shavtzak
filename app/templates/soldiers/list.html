@@ -33,6 +33,9 @@
                 {% if soldier.restricted_to_post %}
                 <span class="block-badge" style="background:#fee2e2; color:#991b1b;" title="מוגבל לעמדה: {{ soldier.restricted_to_post.name }}">{{ soldier.restricted_to_post.name }}</span>
                 {% endif %}
+                {% if soldier.onboarding_until and soldier.onboarding_until > now %}
+                <span class="block-badge" style="background:#dbeafe; color:#1e40af;" title="בקליטה עד {{ soldier.onboarding_until.strftime('%d/%m/%Y') }}">קליטה</span>
+                {% endif %}
             </td>
             <td>{{ role_labels.get(soldier.role, soldier.role) }}</td>
             <td>{{ soldier.phone or '-' }}</td>
@@ -69,6 +72,9 @@
             </a>
             {% if soldier.id in blocked_ids %}
             <span class="block-badge">חסום</span>
+            {% endif %}
+            {% if soldier.onboarding_until and soldier.onboarding_until > now %}
+            <span class="block-badge" style="background:#dbeafe; color:#1e40af;">קליטה</span>
             {% endif %}
             <span class="soldier-card-role">{{ role_labels.get(soldier.role, soldier.role) }}</span>
         </div>

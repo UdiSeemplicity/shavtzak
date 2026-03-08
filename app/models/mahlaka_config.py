@@ -18,6 +18,7 @@ DEFAULTS = {
     'concentration_threshold': 85,
     'imbalance_threshold': 3,
     'standby_counts_as_rest': False,
+    'onboarding_duration_days': 7,
 }
 
 
@@ -45,6 +46,7 @@ class MahlakaConfig(db.Model):
 
     # Behavior flags
     standby_counts_as_rest = db.Column(db.Boolean, nullable=False, default=False)
+    onboarding_duration_days = db.Column(db.Integer, nullable=False, default=7)
 
     # Validation thresholds
     concentration_threshold = db.Column(db.Integer, nullable=False, default=85)

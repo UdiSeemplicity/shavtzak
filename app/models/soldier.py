@@ -16,6 +16,7 @@ class Soldier(db.Model):
     role = db.Column(db.String(20), nullable=False, default='soldier')
     restricted_to_post_id = db.Column(db.Integer, db.ForeignKey('posts.id'), nullable=True)
     notes = db.Column(db.Text)
+    onboarding_until = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc),
                            onupdate=lambda: datetime.now(timezone.utc))
