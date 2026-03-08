@@ -150,10 +150,18 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
     actual_start = date_from or week_start
     actual_end = (date_to + timedelta(days=1)) if date_to else week_end
 
+    # Find the כוננות post to exclude from main loop — its shifts are
+    # mirrored from patrol by _assign_standby_shifts(), never independently assigned.
+    # (Old כוננות shifts may still have shift_type='guard', so we exclude by post_id)
+    from app.models.post import Post
+    standby_post = Post.query.filter(
+        Post.is_active == True,
+        Post.name.contains('כוננות'),
+    ).first()
+    standby_post_id = standby_post.id if standby_post else None
+
     # Load unassigned, unlocked shifts.
-    # Exclude ALL standby shifts — they are mirrored from patrol later
-    # by _assign_standby_shifts(). Standby shifts should never go through
-    # normal assignment (they must have the same soldiers as the patrol).
+    # Exclude standby shifts AND the כוננות post entirely — mirrored later.
     # Skip shifts that have already ended (in the past)
     query = Shift.query.filter(
         Shift.date >= actual_start,
@@ -162,6 +170,8 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
         Shift.shift_type != 'standby',
         Shift.end_time > now,
     )
+    if standby_post_id:
+        query = query.filter(Shift.post_id != standby_post_id)
     if post_ids:
         query = query.filter(Shift.post_id.in_(post_ids))
     shifts = query.order_by(Shift.start_time).all()
@@ -389,7 +399,27 @@ def _assign_standby_shifts(date_start: date, date_end: date) -> int:
     Each כוננות shift gets the same soldiers as the patrol that ended
     when the כוננות starts. For orphan standby shifts (missing source_shift_id),
     finds the matching patrol by time and links them first.
+    Also converts old 'guard'-type כוננות shifts to 'standby'.
     """
+    from app.models.post import Post
+
+    # Fix old כוננות shifts that have shift_type='guard' instead of 'standby'
+    standby_post = Post.query.filter(
+        Post.is_active == True,
+        Post.name.contains('כוננות'),
+    ).first()
+    if standby_post:
+        old_guard_shifts = Shift.query.filter(
+            Shift.post_id == standby_post.id,
+            Shift.date >= date_start,
+            Shift.date < date_end,
+            Shift.shift_type == 'guard',
+        ).all()
+        for s in old_guard_shifts:
+            s.shift_type = 'standby'
+        if old_guard_shifts:
+            db.session.flush()
+
     # Get ALL standby shifts in the date range (linked + orphans)
     standby_shifts = Shift.query.filter(
         Shift.date >= date_start,
