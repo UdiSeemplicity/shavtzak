@@ -145,74 +145,133 @@
     <!-- Card 2: Scoring Parameters (editable) -->
     <div class="rules-card">
         <h3>פרמטרי שיבוץ</h3>
-        <p class="rules-desc">המשקולות והקבועים שמשפיעים על בחירת חיילים — ניתנים לעריכה</p>
+        <p class="rules-desc">המנוע מחשב <strong>ציון</strong> לכל חייל עבור כל משמרת. ציון נמוך = עדיף לשיבוץ. כל "עונש" מוסיף לציון.</p>
         <form method="POST" action="{{ url_for('validations.save_settings') }}">
-            <table class="rules-table">
-                <thead>
-                    <tr>
-                        <th>תיאור</th>
-                        <th>ערך</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr>
-                        <td>שעות מנוחה מינימלית בין משמרות</td>
-                        <td><input type="number" name="minimum_rest_hours" value="{{ config.minimum_rest_hours }}" min="0" step="1" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>כוננות נחשבת כשעות מנוחה</td>
-                        <td><input type="checkbox" name="standby_counts_as_rest" value="1" {{ 'checked' if config.standby_counts_as_rest }}></td>
-                    </tr>
-                    <tr>
-                        <td>ימים אחורה לחישוב עומס</td>
-                        <td><input type="number" name="history_window_days" value="{{ config.history_window_days }}" min="1" step="1" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>עונש לכל משמרת בהיסטוריה (שוויוניות)</td>
-                        <td><input type="number" name="weight_total_shifts" value="{{ config.weight_total_shifts }}" min="0" step="0.5" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>עונש לכל משמרת מאותו סוג (שמירה/סיור)</td>
-                        <td><input type="number" name="weight_type_shifts" value="{{ config.weight_type_shifts }}" min="0" step="0.5" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>עונש לכל משמרת לילה (22:00-06:00) — פיזור לילות</td>
-                        <td><input type="number" name="weight_night_shifts" value="{{ config.weight_night_shifts }}" min="0" step="0.5" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>בונוס לכל שעת מנוחה (מקסימום 48 שעות)</td>
-                        <td><input type="number" name="weight_rest_per_hour" value="{{ config.weight_rest_per_hour }}" min="0" step="0.1" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>עונש לכל משמרת באותה עמדה (גיוון עמדות)</td>
-                        <td><input type="number" name="weight_post_repeat" value="{{ config.weight_post_repeat }}" min="0" step="0.5" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>עונש ריכוז — אחוז גבוה באותה עמדה</td>
-                        <td><input type="number" name="weight_post_concentration" value="{{ config.weight_post_concentration }}" min="0" step="0.5" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>עדיפות תפקיד מוגבל (סמב"צ)</td>
-                        <td><input type="number" name="weight_restricted_role" value="{{ config.weight_restricted_role }}" min="0" step="1" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>עונש חייל עייף (חוסר מנוחה)</td>
-                        <td><input type="number" name="weight_tired_penalty" value="{{ config.weight_tired_penalty }}" min="0" step="1" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>גורם אקראי למניעת שוויון</td>
-                        <td><input type="number" name="tiebreaker_max" value="{{ config.tiebreaker_max }}" min="0" step="0.1" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>סף ריכוז עמדה (%)</td>
-                        <td><input type="number" name="concentration_threshold" value="{{ config.concentration_threshold }}" min="0" max="100" step="1" style="width:80px"></td>
-                    </tr>
-                    <tr>
-                        <td>סף חוסר איזון (הפרש משמרות)</td>
-                        <td><input type="number" name="imbalance_threshold" value="{{ config.imbalance_threshold }}" min="1" step="1" style="width:80px"></td>
-                    </tr>
-                </tbody>
-            </table>
+
+            <!-- Group 1: Basic Settings -->
+            <div class="param-group">
+                <div class="param-group-title">הגדרות בסיסיות</div>
+                <div class="param-group-desc">כללים קשיחים — לא משפיעים על ציון, חוסמים שיבוץ</div>
+                <table class="rules-table">
+                    <thead><tr><th>הגדרה</th><th>הסבר</th><th>ערך</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>מנוחה מינימלית</strong></td>
+                            <td class="param-hint">חייל לא ישובץ אם לא עברו מספיק שעות מאז המשמרת האחרונה שלו</td>
+                            <td><input type="number" name="minimum_rest_hours" value="{{ config.minimum_rest_hours }}" min="0" step="1" style="width:80px"> שעות</td>
+                        </tr>
+                        <tr>
+                            <td><strong>כוננות = מנוחה</strong></td>
+                            <td class="param-hint">אם מסומן — שעות כוננות אחרי סיור נחשבות כמנוחה (המנוחה נמדדת מסוף הסיור). אם לא — מסוף הכוננות</td>
+                            <td><input type="checkbox" name="standby_counts_as_rest" value="1" {{ 'checked' if config.standby_counts_as_rest }}></td>
+                        </tr>
+                        <tr>
+                            <td><strong>חלון היסטוריה</strong></td>
+                            <td class="param-hint">כמה ימים אחורה המנוע סופר משמרות קודמות לחישוב העומס של כל חייל</td>
+                            <td><input type="number" name="history_window_days" value="{{ config.history_window_days }}" min="1" step="1" style="width:80px"> ימים</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Group 2: Fairness Weights -->
+            <div class="param-group">
+                <div class="param-group-title">שוויוניות — פיזור משמרות</div>
+                <div class="param-group-desc">ככל שהערך גבוה יותר, המנוע ישתדל יותר לפזר משמרות שווה בשווה</div>
+                <table class="rules-table">
+                    <thead><tr><th>הגדרה</th><th>הסבר</th><th>משקל</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>שוויון כללי</strong></td>
+                            <td class="param-hint">עונש לכל משמרת בהיסטוריה. חייל עם 5 משמרות מקבל ציון גבוה יותר מחייל עם 2 — אז חייל עם 2 עדיף</td>
+                            <td><input type="number" name="weight_total_shifts" value="{{ config.weight_total_shifts }}" min="0" step="0.5" style="width:80px"></td>
+                        </tr>
+                        <tr>
+                            <td><strong>איזון סוג משמרת</strong></td>
+                            <td class="param-hint">עונש לכל משמרת מאותו סוג (שמירה/סיור). מבטיח שחיילים לא עושים רק שמירה או רק סיור</td>
+                            <td><input type="number" name="weight_type_shifts" value="{{ config.weight_type_shifts }}" min="0" step="0.5" style="width:80px"></td>
+                        </tr>
+                        <tr>
+                            <td><strong>פיזור לילות</strong></td>
+                            <td class="param-hint">עונש לכל משמרת לילה (22:00-06:00). מופעל רק כשמשבצים משמרת לילה — מפזר לילות בין כולם</td>
+                            <td><input type="number" name="weight_night_shifts" value="{{ config.weight_night_shifts }}" min="0" step="0.5" style="width:80px"></td>
+                        </tr>
+                        <tr>
+                            <td><strong>בונוס מנוחה</strong></td>
+                            <td class="param-hint">ככל שחייל נח יותר, הציון שלו יורד (= עדיף). נספר עד 48 שעות מנוחה</td>
+                            <td><input type="number" name="weight_rest_per_hour" value="{{ config.weight_rest_per_hour }}" min="0" step="0.1" style="width:80px"></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Group 3: Post Diversity -->
+            <div class="param-group">
+                <div class="param-group-title">גיוון עמדות</div>
+                <div class="param-group-desc">מונע ריכוז חוזר של חיילים באותה עמדה</div>
+                <table class="rules-table">
+                    <thead><tr><th>הגדרה</th><th>הסבר</th><th>משקל</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>חזרה על עמדה</strong></td>
+                            <td class="param-hint">עונש לכל משמרת באותה עמדה. חייל שעשה 3 משמרות בשער 1 מקבל עונש על עוד משמרת שם</td>
+                            <td><input type="number" name="weight_post_repeat" value="{{ config.weight_post_repeat }}" min="0" step="0.5" style="width:80px"></td>
+                        </tr>
+                        <tr>
+                            <td><strong>ריכוז בעמדה</strong></td>
+                            <td class="param-hint">עונש חזק נוסף כשאחוז גדול מהמשמרות של חייל הוא באותה עמדה (למשל 4 מתוך 5 = 80%)</td>
+                            <td><input type="number" name="weight_post_concentration" value="{{ config.weight_post_concentration }}" min="0" step="0.5" style="width:80px"></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Group 4: Special Cases -->
+            <div class="param-group">
+                <div class="param-group-title">מקרים מיוחדים</div>
+                <table class="rules-table">
+                    <thead><tr><th>הגדרה</th><th>הסבר</th><th>ערך</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>עדיפות תפקיד מוגבל</strong></td>
+                            <td class="param-hint">בונוס (הורדת ציון) לחיילים שמוגבלים לעמדה מסוימת (כמו סמב"צ). מבטיח שהם ישובצו בעמדה שלהם</td>
+                            <td><input type="number" name="weight_restricted_role" value="{{ config.weight_restricted_role }}" min="0" step="1" style="width:80px"></td>
+                        </tr>
+                        <tr>
+                            <td><strong>עונש חייל עייף</strong></td>
+                            <td class="param-hint">בדרך כלל חייל ללא מספיק מנוחה נפסל. אם <strong>כולם</strong> עייפים, המנוע בוחר את הכי פחות עייף עם עונש זה</td>
+                            <td><input type="number" name="weight_tired_penalty" value="{{ config.weight_tired_penalty }}" min="0" step="1" style="width:80px"></td>
+                        </tr>
+                        <tr>
+                            <td><strong>גורם אקראי</strong></td>
+                            <td class="param-hint">מספר אקראי קטן שמתווסף לציון כדי ששני חיילים עם ציון זהה לא תמיד יקבלו את אותו חייל</td>
+                            <td><input type="number" name="tiebreaker_max" value="{{ config.tiebreaker_max }}" min="0" step="0.1" style="width:80px"></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Group 5: Alert Thresholds -->
+            <div class="param-group">
+                <div class="param-group-title">סיפי אזהרה</div>
+                <div class="param-group-desc">לא משפיעים על השיבוץ — רק מציגים אזהרות בבדיקות המערכת למעלה</div>
+                <table class="rules-table">
+                    <thead><tr><th>הגדרה</th><th>הסבר</th><th>ערך</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>סף ריכוז עמדה</strong></td>
+                            <td class="param-hint">אם חייל עשה יותר מ-X% מהמשמרות שלו באותה עמדה, תוצג אזהרה</td>
+                            <td><input type="number" name="concentration_threshold" value="{{ config.concentration_threshold }}" min="0" max="100" step="1" style="width:80px"> %</td>
+                        </tr>
+                        <tr>
+                            <td><strong>סף חוסר איזון</strong></td>
+                            <td class="param-hint">אם ההפרש בין החייל עם הכי הרבה משמרות לחייל עם הכי מעט עובר X, תוצג אזהרה</td>
+                            <td><input type="number" name="imbalance_threshold" value="{{ config.imbalance_threshold }}" min="1" step="1" style="width:80px"> משמרות</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
             <div style="margin-top: 1rem; display: flex; gap: 0.5rem;">
                 <button type="submit" class="btn btn-primary">שמור הגדרות</button>
             </div>

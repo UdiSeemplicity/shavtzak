@@ -1956,6 +1956,38 @@ h3 {
     white-space: nowrap;
 }
 
+.param-group {
+    margin-bottom: 1.25rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 2px solid #e2e8f0;
+}
+
+.param-group:last-of-type {
+    border-bottom: none;
+    margin-bottom: 0;
+}
+
+.param-group-title {
+    font-weight: 700;
+    font-size: 0.9rem;
+    color: #1e293b;
+    margin-bottom: 0.2rem;
+    padding-right: 0.2rem;
+}
+
+.param-group-desc {
+    font-size: 0.78rem;
+    color: #64748b;
+    margin-bottom: 0.5rem;
+    padding-right: 0.2rem;
+}
+
+.param-hint {
+    font-size: 0.78rem;
+    color: #64748b;
+    line-height: 1.4;
+}
+
 .rules-note {
     margin-top: 0.75rem;
     padding-top: 0.6rem;
