@@ -150,18 +150,7 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
     actual_start = date_from or week_start
     actual_end = (date_to + timedelta(days=1)) if date_to else week_end
 
-    # Find the כוננות post to exclude from main loop — its shifts are
-    # mirrored from patrol by _assign_standby_shifts(), never independently assigned.
-    # (Old כוננות shifts may still have shift_type='guard', so we exclude by post_id)
-    from app.models.post import Post
-    standby_post = Post.query.filter(
-        Post.is_active == True,
-        Post.name.contains('כוננות'),
-    ).first()
-    standby_post_id = standby_post.id if standby_post else None
-
-    # Load unassigned, unlocked shifts.
-    # Exclude standby shifts AND the כוננות post entirely — mirrored later.
+    # Load unassigned, unlocked shifts — EXCLUDE standby (handled separately)
     # Skip shifts that have already ended (in the past)
     query = Shift.query.filter(
         Shift.date >= actual_start,
@@ -170,8 +159,6 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
         Shift.shift_type != 'standby',
         Shift.end_time > now,
     )
-    if standby_post_id:
-        query = query.filter(Shift.post_id != standby_post_id)
     if post_ids:
         query = query.filter(Shift.post_id.in_(post_ids))
     shifts = query.order_by(Shift.start_time).all()
@@ -243,19 +230,6 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                 (ea.shift.start_time, ea.shift.end_time)
             )
 
-    # Compute average shift count for catch-up capping
-    if history:
-        avg_total_shifts = sum(h.total_shift_count for h in history.values()) / len(history)
-    else:
-        avg_total_shifts = 0.0
-
-    # Load imbalance threshold from DB config
-    from app.models.mahlaka_config import get_config as _get_cfg
-    _imbalance_threshold = 3
-    if mahlaka_id:
-        _cfg = _get_cfg(mahlaka_id)
-        _imbalance_threshold = _cfg.imbalance_threshold
-
     assigned_count = 0
     unassigned_shifts = []
 
@@ -271,8 +245,6 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                 best = _find_best_candidate(
                     shift, soldiers, blocked, history, assigned_intervals,
                     acceptable_roles=acceptable_roles, sc=sc,
-                    avg_total_shifts=avg_total_shifts,
-                    imbalance_threshold=_imbalance_threshold,
                 )
                 if best:
                     assignment = ShiftAssignment(
@@ -319,8 +291,8 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
     # Flush so patrol assignments are visible to standby mirroring query
     db.session.flush()
 
-    # Mirror patrol assignments to standby shifts (always — regardless of post_ids)
-    standby_count = _assign_standby_shifts(actual_start, actual_end)
+    # Mirror patrol assignments to standby shifts
+    standby_count = _assign_standby_shifts(actual_start, actual_end, post_ids)
     assigned_count += standby_count
 
     db.session.commit()
@@ -393,67 +365,21 @@ def remove_conflicting_assignments(soldier_id: int, constraint_start: datetime,
     return (removed_count, reassigned_count)
 
 
-def _assign_standby_shifts(date_start: date, date_end: date) -> int:
-    """Copy assignments from patrol shifts to their linked standby shifts.
-
-    Each כוננות shift gets the same soldiers as the patrol that ended
-    when the כוננות starts. For orphan standby shifts (missing source_shift_id),
-    finds the matching patrol by time and links them first.
-    Also converts old 'guard'-type כוננות shifts to 'standby'.
-
-    Uses start_time (not date) for range checks with a 1-day buffer,
-    because shifts at day boundaries (e.g., 06:00) may have a date
-    that falls outside the week even though they belong to it.
-    """
-    from app.models.post import Post
-
-    # Use start_time range with 1-day buffer to catch boundary shifts
-    range_start = datetime.combine(date_start, datetime.min.time())
-    range_end = datetime.combine(date_end + timedelta(days=1), datetime.min.time())
-
-    # Fix old כוננות shifts that have shift_type='guard' instead of 'standby'
-    standby_post = Post.query.filter(
-        Post.is_active == True,
-        Post.name.contains('כוננות'),
-    ).first()
-    if standby_post:
-        old_guard_shifts = Shift.query.filter(
-            Shift.post_id == standby_post.id,
-            Shift.start_time >= range_start,
-            Shift.start_time < range_end,
-            Shift.shift_type == 'guard',
-        ).all()
-        for s in old_guard_shifts:
-            s.shift_type = 'standby'
-        if old_guard_shifts:
-            db.session.flush()
-
-    # Get ALL standby shifts in the range (linked + orphans)
-    # Use start_time with buffer instead of date to catch boundary shifts
-    standby_shifts = Shift.query.filter(
-        Shift.start_time >= range_start,
-        Shift.start_time < range_end,
+def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int] = None) -> int:
+    """Copy assignments from patrol shifts to their linked standby shifts."""
+    query = Shift.query.filter(
+        Shift.date >= date_start,
+        Shift.date < date_end,
         Shift.shift_type == 'standby',
         Shift.is_locked == False,
-    ).all()
-
-    # Link orphan standby shifts to their patrol by time matching
-    for standby in standby_shifts:
-        if standby.source_shift_id is None:
-            # Find the patrol shift that ended when this standby starts
-            patrol = Shift.query.filter(
-                Shift.shift_type == 'patrol',
-                Shift.end_time == standby.start_time,
-            ).first()
-            if patrol:
-                standby.source_shift_id = patrol.id
-    db.session.flush()
+        Shift.source_shift_id.isnot(None),
+    )
+    if post_ids:
+        query = query.filter(Shift.post_id.in_(post_ids))
+    standby_shifts = query.all()
 
     count = 0
     for standby in standby_shifts:
-        if standby.source_shift_id is None:
-            continue  # No matching patrol found — skip
-
         # Get source patrol assignments
         source_assignments = ShiftAssignment.query.filter_by(
             shift_id=standby.source_shift_id, status='assigned'
@@ -470,25 +396,14 @@ def _assign_standby_shifts(date_start: date, date_end: date) -> int:
         if source_soldier_ids == existing_soldier_ids:
             continue
 
-        # Differential sync: only remove/add what changed
-        # (delete-all then re-add causes MySQL duplicate key errors)
-        to_remove = existing_soldier_ids - source_soldier_ids
-        to_add = source_soldier_ids - existing_soldier_ids
-
-        # Remove soldiers no longer in patrol
+        # Clear stale standby assignments and re-copy from patrol
         for ea in existing_assignments:
-            if ea.soldier_id in to_remove:
-                db.session.delete(ea)
+            db.session.delete(ea)
 
-        # Flush deletes before inserts to avoid unique constraint violation
-        if to_remove:
-            db.session.flush()
-
-        # Add soldiers from patrol that aren't on standby yet
-        for soldier_id in to_add:
+        for sa in source_assignments:
             assignment = ShiftAssignment(
                 shift_id=standby.id,
-                soldier_id=soldier_id,
+                soldier_id=sa.soldier_id,
                 assigned_by='auto',
             )
             db.session.add(assignment)
@@ -610,40 +525,25 @@ def _has_enough_rest(soldier_id: int, shift: Shift, history: Dict[int, SoldierHi
 
 
 def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory,
-                   post_id: int, sc: SchedulingConfig,
-                   avg_total_shifts: float = 0.0,
-                   imbalance_threshold: int = 3) -> float:
+                   post_id: int, sc: SchedulingConfig) -> float:
     """Compute assignment score. Lower = better candidate.
 
     Priority: post diversity > rest > fairness (total shifts).
-
-    Soldiers returning from home (0 shifts) get a capped advantage:
-    their effective count is at most `imbalance_threshold` below the
-    group average, so they catch up gradually instead of being assigned
-    to every shift at once.
     """
     score = 0.0
 
-    # Cap the catch-up advantage: soldiers can't benefit from being more than
-    # imbalance_threshold shifts below the average
-    floor = max(0, avg_total_shifts - imbalance_threshold)
-    effective_total = max(history_entry.total_shift_count, floor)
-    effective_guard = max(history_entry.guard_count, floor / 2) if history_entry.total_shift_count == 0 else history_entry.guard_count
-    effective_patrol = max(history_entry.patrol_count, floor / 2) if history_entry.total_shift_count == 0 else history_entry.patrol_count
-    effective_night = max(history_entry.night_count, floor / 3) if history_entry.total_shift_count == 0 else history_entry.night_count
-
     # Fairness: penalize soldiers with more total shifts (equality)
-    score += effective_total * sc.weight_total_shifts
+    score += history_entry.total_shift_count * sc.weight_total_shifts
 
     # Type balance: spread guard/patrol evenly per soldier
     if shift.shift_type == 'guard':
-        score += effective_guard * sc.weight_type_shifts
+        score += history_entry.guard_count * sc.weight_type_shifts
     else:
-        score += effective_patrol * sc.weight_type_shifts
+        score += history_entry.patrol_count * sc.weight_type_shifts
 
     # Night balance: penalize soldiers who already have more night shifts
     if shift.is_night_shift:
-        score += effective_night * sc.weight_night_shifts
+        score += history_entry.night_count * sc.weight_night_shifts
 
     same_post_count = history_entry.post_counts.get(post_id, 0)
 
@@ -676,8 +576,6 @@ def _find_best_candidate(
     assigned_intervals: Dict[int, List[tuple]],
     acceptable_roles: Optional[Set[str]] = None,
     sc: SchedulingConfig = None,
-    avg_total_shifts: float = 0.0,
-    imbalance_threshold: int = 3,
 ) -> Optional[Soldier]:
     """Find the best soldier for a shift based on scoring and optional role filter.
 
@@ -710,9 +608,7 @@ def _find_best_candidate(
         if _has_overlap(soldier.id, shift, assigned_intervals):
             continue
 
-        score = _compute_score(soldier, shift, history[soldier.id], shift.post_id, sc,
-                               avg_total_shifts=avg_total_shifts,
-                               imbalance_threshold=imbalance_threshold)
+        score = _compute_score(soldier, shift, history[soldier.id], shift.post_id, sc)
 
         if _has_enough_rest(soldier.id, shift, history, assigned_intervals, sc):
             rested_candidates.append((soldier, score))

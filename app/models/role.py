@@ -15,7 +15,7 @@ class Role(db.Model):
     __tablename__ = 'roles'
 
     id = db.Column(db.Integer, primary_key=True)
-    key = db.Column('key', db.String(30), nullable=False)
+    key = db.Column(db.String(30), nullable=False)
     label = db.Column(db.String(50), nullable=False)
     requirement_slot = db.Column(db.String(30), nullable=False, default='soldier')
     mahlaka_id = db.Column(db.Integer, db.ForeignKey('mahlakas.id'), nullable=False, index=True)
