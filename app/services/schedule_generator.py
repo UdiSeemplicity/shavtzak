@@ -114,6 +114,11 @@ def _generate_standby_shifts(week_start: date, week_end: date) -> int:
                 shift_type='standby',
             ).first()
             if existing:
+                # Fix orphan standby shifts that were created before
+                # the source_shift_id feature — link them to the patrol
+                if existing.source_shift_id is None:
+                    existing.source_shift_id = patrol.id
+                    count += 1
                 continue
 
             standby = Shift(
