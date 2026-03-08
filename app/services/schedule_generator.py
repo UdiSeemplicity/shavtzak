@@ -121,7 +121,7 @@ def _generate_standby_shifts(week_start: date, week_end: date) -> int:
                 shift_type='standby',
                 start_time=standby_start,
                 end_time=standby_end,
-                date=patrol.date,  # Same "military day" as the source patrol
+                date=standby_start.date(),  # Calendar date of the standby itself
                 source_shift_id=patrol.id,
             )
             db.session.add(standby)
