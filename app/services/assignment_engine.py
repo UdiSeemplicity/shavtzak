@@ -400,8 +400,16 @@ def _assign_standby_shifts(date_start: date, date_end: date) -> int:
     when the כוננות starts. For orphan standby shifts (missing source_shift_id),
     finds the matching patrol by time and links them first.
     Also converts old 'guard'-type כוננות shifts to 'standby'.
+
+    Uses start_time (not date) for range checks with a 1-day buffer,
+    because shifts at day boundaries (e.g., 06:00) may have a date
+    that falls outside the week even though they belong to it.
     """
     from app.models.post import Post
+
+    # Use start_time range with 1-day buffer to catch boundary shifts
+    range_start = datetime.combine(date_start, datetime.min.time())
+    range_end = datetime.combine(date_end + timedelta(days=1), datetime.min.time())
 
     # Fix old כוננות shifts that have shift_type='guard' instead of 'standby'
     standby_post = Post.query.filter(
@@ -411,8 +419,8 @@ def _assign_standby_shifts(date_start: date, date_end: date) -> int:
     if standby_post:
         old_guard_shifts = Shift.query.filter(
             Shift.post_id == standby_post.id,
-            Shift.date >= date_start,
-            Shift.date < date_end,
+            Shift.start_time >= range_start,
+            Shift.start_time < range_end,
             Shift.shift_type == 'guard',
         ).all()
         for s in old_guard_shifts:
@@ -420,10 +428,11 @@ def _assign_standby_shifts(date_start: date, date_end: date) -> int:
         if old_guard_shifts:
             db.session.flush()
 
-    # Get ALL standby shifts in the date range (linked + orphans)
+    # Get ALL standby shifts in the range (linked + orphans)
+    # Use start_time with buffer instead of date to catch boundary shifts
     standby_shifts = Shift.query.filter(
-        Shift.date >= date_start,
-        Shift.date < date_end,
+        Shift.start_time >= range_start,
+        Shift.start_time < range_end,
         Shift.shift_type == 'standby',
         Shift.is_locked == False,
     ).all()
