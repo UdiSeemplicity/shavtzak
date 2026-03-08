@@ -150,13 +150,16 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
     actual_start = date_from or week_start
     actual_end = (date_to + timedelta(days=1)) if date_to else week_end
 
-    # Load unassigned, unlocked shifts — EXCLUDE standby (handled separately)
+    # Load unassigned, unlocked shifts.
+    # Exclude only standby shifts linked to a patrol (source_shift_id set) —
+    # those are mirrored later. Standalone standby shifts (כיתת כוננות)
+    # go through normal assignment.
     # Skip shifts that have already ended (in the past)
     query = Shift.query.filter(
         Shift.date >= actual_start,
         Shift.date < actual_end,
         Shift.is_locked == False,
-        Shift.shift_type != 'standby',
+        db.or_(Shift.shift_type != 'standby', Shift.source_shift_id.is_(None)),
         Shift.end_time > now,
     )
     if post_ids:
