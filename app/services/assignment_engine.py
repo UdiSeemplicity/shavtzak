@@ -400,6 +400,9 @@ def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int]
         for ea in existing_assignments:
             db.session.delete(ea)
 
+        # Flush deletes before inserting to avoid duplicate key on autoflush
+        db.session.flush()
+
         for sa in source_assignments:
             assignment = ShiftAssignment(
                 shift_id=standby.id,
