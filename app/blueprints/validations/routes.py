@@ -347,6 +347,7 @@ def save_settings():
     cfg.history_window_days = int(request.form.get('history_window_days', 11))
     cfg.weight_total_shifts = float(request.form.get('weight_total_shifts', 10.0))
     cfg.weight_type_shifts = float(request.form.get('weight_type_shifts', 5.0))
+    cfg.weight_night_shifts = float(request.form.get('weight_night_shifts', 8.0))
     cfg.weight_rest_per_hour = float(request.form.get('weight_rest_per_hour', 0.5))
     cfg.weight_post_repeat = float(request.form.get('weight_post_repeat', 8.0))
     cfg.weight_post_concentration = float(request.form.get('weight_post_concentration', 15.0))

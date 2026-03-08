@@ -8,6 +8,7 @@ DEFAULTS = {
     'history_window_days': 11,
     'weight_total_shifts': 10.0,
     'weight_type_shifts': 5.0,
+    'weight_night_shifts': 8.0,
     'weight_rest_per_hour': 0.5,
     'weight_post_repeat': 8.0,
     'weight_post_concentration': 15.0,
@@ -34,6 +35,7 @@ class MahlakaConfig(db.Model):
     history_window_days = db.Column(db.Integer, nullable=False, default=11)
     weight_total_shifts = db.Column(db.Float, nullable=False, default=10.0)
     weight_type_shifts = db.Column(db.Float, nullable=False, default=5.0)
+    weight_night_shifts = db.Column(db.Float, nullable=False, default=8.0)
     weight_rest_per_hour = db.Column(db.Float, nullable=False, default=0.5)
     weight_post_repeat = db.Column(db.Float, nullable=False, default=8.0)
     weight_post_concentration = db.Column(db.Float, nullable=False, default=15.0)

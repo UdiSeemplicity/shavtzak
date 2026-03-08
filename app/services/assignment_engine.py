@@ -34,6 +34,7 @@ class SchedulingConfig:
     weight_post_repeat: float = 8.0
     weight_post_concentration: float = 15.0
     weight_restricted_role: float = 30.0
+    weight_night_shifts: float = 8.0
     weight_tired_penalty: float = 50.0
     tiebreaker_max: float = 0.5
     standby_counts_as_rest: bool = False
@@ -54,6 +55,7 @@ def _load_scheduling_config(mahlaka_id: Optional[int]) -> SchedulingConfig:
         weight_post_repeat=cfg.weight_post_repeat,
         weight_post_concentration=cfg.weight_post_concentration,
         weight_restricted_role=cfg.weight_restricted_role,
+        weight_night_shifts=cfg.weight_night_shifts,
         weight_tired_penalty=cfg.weight_tired_penalty,
         tiebreaker_max=cfg.tiebreaker_max,
         standby_counts_as_rest=cfg.standby_counts_as_rest,
@@ -65,6 +67,7 @@ class SoldierHistory:
         self.total_shift_count = 0
         self.guard_count = 0
         self.patrol_count = 0
+        self.night_count = 0
         self.post_counts: Dict[int, int] = {}
         self.last_shift_end: Optional[datetime] = None
 
@@ -266,6 +269,8 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                         history[best.id].guard_count += 1
                     else:
                         history[best.id].patrol_count += 1
+                    if shift.is_night_shift:
+                        history[best.id].night_count += 1
                     history[best.id].post_counts[shift.post_id] = history[best.id].post_counts.get(shift.post_id, 0) + 1
 
                     # Update last_shift_end for rest calculation.
@@ -429,6 +434,9 @@ def _build_history(soldiers: List[Soldier], week_start: date,
                     h.guard_count += 1
                 else:
                     h.patrol_count += 1
+                # Track night shifts (start between 22:00-06:00)
+                if a.shift.is_night_shift:
+                    h.night_count += 1
                 # Track per-post counts for diversity
                 post_id = a.shift.post_id
                 h.post_counts[post_id] = h.post_counts.get(post_id, 0) + 1
@@ -532,6 +540,10 @@ def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory
         score += history_entry.guard_count * sc.weight_type_shifts
     else:
         score += history_entry.patrol_count * sc.weight_type_shifts
+
+    # Night balance: penalize soldiers who already have more night shifts
+    if shift.is_night_shift:
+        score += history_entry.night_count * sc.weight_night_shifts
 
     same_post_count = history_entry.post_counts.get(post_id, 0)
 
