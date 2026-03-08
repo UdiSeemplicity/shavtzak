@@ -186,6 +186,8 @@ class DbSnapshot(db.Model):
                 'is_at_home': s.is_at_home, 'role': s.role, 'notes': s.notes,
                 'created_at': _dt(s.created_at), 'updated_at': _dt(s.updated_at),
                 'mahlaka_id': s.mahlaka_id,
+                'restricted_to_post_id': s.restricted_to_post_id,
+                'onboarding_until': _dt(s.onboarding_until),
             } for s in Soldier.query.all()],
 
             'soldier_constraints': [{
@@ -270,21 +272,25 @@ class DbSnapshot(db.Model):
         ShiftTemplate.query.delete()
         PostRoleRequirement.query.delete()
         SoldierConstraint.query.delete()
-        Post.query.delete()
         Soldier.query.delete()
+        Post.query.delete()
         db.session.flush()
 
         # Restore soldiers
         for row in data.get('soldiers', []):
             db.session.execute(db.text(
                 "INSERT INTO soldiers (id, first_name, last_name, phone, is_active, is_available, "
-                "is_at_home, role, notes, created_at, updated_at, mahlaka_id) "
+                "is_at_home, role, notes, created_at, updated_at, mahlaka_id, "
+                "restricted_to_post_id, onboarding_until) "
                 "VALUES (:id, :first_name, :last_name, :phone, :is_active, :is_available, "
-                ":is_at_home, :role, :notes, :created_at, :updated_at, :mahlaka_id)"
+                ":is_at_home, :role, :notes, :created_at, :updated_at, :mahlaka_id, "
+                ":restricted_to_post_id, :onboarding_until)"
             ), {**row, 'is_at_home': row.get('is_at_home', False),
                 'created_at': parse_dt(row['created_at']),
                 'updated_at': parse_dt(row.get('updated_at')),
-                'mahlaka_id': row.get('mahlaka_id', snapshot.mahlaka_id)})
+                'mahlaka_id': row.get('mahlaka_id', snapshot.mahlaka_id),
+                'restricted_to_post_id': row.get('restricted_to_post_id'),
+                'onboarding_until': parse_dt(row.get('onboarding_until'))})
 
         # Restore posts
         for row in data.get('posts', []):
