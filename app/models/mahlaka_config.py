@@ -12,7 +12,7 @@ DEFAULTS = {
     'weight_rest_per_hour': 0.5,
     'weight_post_repeat': 8.0,
     'weight_post_concentration': 15.0,
-    'weight_restricted_role': 30.0,
+    'weight_restricted_role': 60.0,
     'weight_tired_penalty': 50.0,
     'tiebreaker_max': 0.5,
     'concentration_threshold': 85,
@@ -40,7 +40,7 @@ class MahlakaConfig(db.Model):
     weight_rest_per_hour = db.Column(db.Float, nullable=False, default=0.5)
     weight_post_repeat = db.Column(db.Float, nullable=False, default=8.0)
     weight_post_concentration = db.Column(db.Float, nullable=False, default=15.0)
-    weight_restricted_role = db.Column(db.Float, nullable=False, default=30.0)
+    weight_restricted_role = db.Column(db.Float, nullable=False, default=60.0)
     weight_tired_penalty = db.Column(db.Float, nullable=False, default=50.0)
     tiebreaker_max = db.Column(db.Float, nullable=False, default=0.5)
 

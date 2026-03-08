@@ -18,7 +18,7 @@ WEIGHT_NEGATIVE_PREF = 3.0
 WEIGHT_POSITIVE_PREF = 2.0
 WEIGHT_POST_REPEAT = 8.0
 WEIGHT_POST_CONCENTRATION = 15.0
-WEIGHT_RESTRICTED_ROLE = 30.0
+WEIGHT_RESTRICTED_ROLE = 60.0
 WEIGHT_TIRED_PENALTY = 50.0
 TIEBREAKER_MAX = 0.5
 
@@ -33,7 +33,7 @@ class SchedulingConfig:
     weight_rest_per_hour: float = 0.5
     weight_post_repeat: float = 8.0
     weight_post_concentration: float = 15.0
-    weight_restricted_role: float = 30.0
+    weight_restricted_role: float = 60.0
     weight_night_shifts: float = 8.0
     weight_tired_penalty: float = 50.0
     tiebreaker_max: float = 0.5
