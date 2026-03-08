@@ -670,6 +670,10 @@ def _find_best_candidate(
 
         if _has_enough_rest(soldier.id, shift, history, assigned_intervals, sc):
             rested_candidates.append((soldier, score))
+        elif soldier.restricted_to_post_id == shift.post_id:
+            # Restricted soldiers compete in the rested pool even when tired,
+            # since they have no other post to serve at. Tired penalty still applies.
+            rested_candidates.append((soldier, score + sc.weight_tired_penalty))
         else:
             # Tired soldiers get a penalty but are still considered
             tired_candidates.append((soldier, score + sc.weight_tired_penalty))
