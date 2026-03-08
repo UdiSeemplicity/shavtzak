@@ -54,7 +54,7 @@ def upgrade():
         if existing == 0:
             for key, label, slot in DEFAULT_ROLES:
                 bind.execute(
-                    sa.text("INSERT INTO roles (key, label, requirement_slot, mahlaka_id) "
+                    sa.text("INSERT INTO roles (`key`, label, requirement_slot, mahlaka_id) "
                              "VALUES (:key, :label, :slot, :mid)"),
                     {'key': key, 'label': label, 'slot': slot, 'mid': mahlaka_id}
                 )
