@@ -90,8 +90,9 @@ class WeekSnapshot(db.Model):
         non_standby = [d for d in data if d['shift_type'] != 'standby']
         standby_items = [d for d in data if d['shift_type'] == 'standby']
 
-        # Map old source_shift times to new shift IDs
-        shift_time_map = {}  # (post_id, start_time) -> new shift id
+        # Map old shift IDs to new IDs, and end_time to new shift ID for standby linking
+        old_id_to_new = {}  # old shift id -> new shift id
+        end_time_to_new = {}  # (post_id, end_time_iso) -> new shift id (for patrol linking)
 
         for item in non_standby:
             shift = Shift(
@@ -105,7 +106,11 @@ class WeekSnapshot(db.Model):
             db.session.add(shift)
             db.session.flush()
 
-            shift_time_map[(item['post_id'], item['start_time'])] = shift.id
+            if item.get('_old_id'):
+                old_id_to_new[item['_old_id']] = shift.id
+            # Track patrol end times for standby linking
+            if item['shift_type'] == 'patrol':
+                end_time_to_new[item['end_time']] = shift.id
 
             for a_data in item['assignments']:
                 assignment = ShiftAssignment(
@@ -116,15 +121,20 @@ class WeekSnapshot(db.Model):
                 )
                 db.session.add(assignment)
 
-        # Now restore standby shifts
+        # Now restore standby shifts, re-linking source_shift_id
         for item in standby_items:
+            standby_start = datetime.fromisoformat(item['start_time'])
+            # Find the patrol that ends when this standby starts
+            source_id = end_time_to_new.get(item['start_time'])
+
             shift = Shift(
                 post_id=item['post_id'],
                 shift_type='standby',
-                start_time=datetime.fromisoformat(item['start_time']),
+                start_time=standby_start,
                 end_time=datetime.fromisoformat(item['end_time']),
-                date=date.fromisoformat(item['date']),
+                date=standby_start.date(),
                 is_locked=item['is_locked'],
+                source_shift_id=source_id,
             )
             db.session.add(shift)
             db.session.flush()
