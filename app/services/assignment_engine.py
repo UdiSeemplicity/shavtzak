@@ -151,15 +151,15 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
     actual_end = (date_to + timedelta(days=1)) if date_to else week_end
 
     # Load unassigned, unlocked shifts.
-    # Exclude only standby shifts linked to a patrol (source_shift_id set) —
-    # those are mirrored later. Standalone standby shifts (כיתת כוננות)
-    # go through normal assignment.
+    # Exclude ALL standby shifts — they are mirrored from patrol later
+    # by _assign_standby_shifts(). Standby shifts should never go through
+    # normal assignment (they must have the same soldiers as the patrol).
     # Skip shifts that have already ended (in the past)
     query = Shift.query.filter(
         Shift.date >= actual_start,
         Shift.date < actual_end,
         Shift.is_locked == False,
-        db.or_(Shift.shift_type != 'standby', Shift.source_shift_id.is_(None)),
+        Shift.shift_type != 'standby',
         Shift.end_time > now,
     )
     if post_ids:
@@ -309,8 +309,8 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
     # Flush so patrol assignments are visible to standby mirroring query
     db.session.flush()
 
-    # Mirror patrol assignments to standby shifts
-    standby_count = _assign_standby_shifts(actual_start, actual_end, post_ids)
+    # Mirror patrol assignments to standby shifts (always — regardless of post_ids)
+    standby_count = _assign_standby_shifts(actual_start, actual_end)
     assigned_count += standby_count
 
     db.session.commit()
@@ -383,21 +383,38 @@ def remove_conflicting_assignments(soldier_id: int, constraint_start: datetime,
     return (removed_count, reassigned_count)
 
 
-def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int] = None) -> int:
-    """Copy assignments from patrol shifts to their linked standby shifts."""
-    query = Shift.query.filter(
+def _assign_standby_shifts(date_start: date, date_end: date) -> int:
+    """Copy assignments from patrol shifts to their linked standby shifts.
+
+    Each כוננות shift gets the same soldiers as the patrol that ended
+    when the כוננות starts. For orphan standby shifts (missing source_shift_id),
+    finds the matching patrol by time and links them first.
+    """
+    # Get ALL standby shifts in the date range (linked + orphans)
+    standby_shifts = Shift.query.filter(
         Shift.date >= date_start,
         Shift.date < date_end,
         Shift.shift_type == 'standby',
         Shift.is_locked == False,
-        Shift.source_shift_id.isnot(None),
-    )
-    if post_ids:
-        query = query.filter(Shift.post_id.in_(post_ids))
-    standby_shifts = query.all()
+    ).all()
+
+    # Link orphan standby shifts to their patrol by time matching
+    for standby in standby_shifts:
+        if standby.source_shift_id is None:
+            # Find the patrol shift that ended when this standby starts
+            patrol = Shift.query.filter(
+                Shift.shift_type == 'patrol',
+                Shift.end_time == standby.start_time,
+            ).first()
+            if patrol:
+                standby.source_shift_id = patrol.id
+    db.session.flush()
 
     count = 0
     for standby in standby_shifts:
+        if standby.source_shift_id is None:
+            continue  # No matching patrol found — skip
+
         # Get source patrol assignments
         source_assignments = ShiftAssignment.query.filter_by(
             shift_id=standby.source_shift_id, status='assigned'
