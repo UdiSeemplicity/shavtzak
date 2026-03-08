@@ -330,31 +330,32 @@ def remove_conflicting_assignments(soldier_id: int, constraint_start: datetime,
     removed_count = 0
     affected_week_starts = set()
 
-    for assignment in conflicting:
-        shift = assignment.shift
+    with db.session.no_autoflush:
+        for assignment in conflicting:
+            shift = assignment.shift
 
-        # Track the week this shift belongs to (Monday of that week)
-        week_start = shift.date - timedelta(days=shift.date.weekday())
-        affected_week_starts.add(week_start)
+            # Track the week this shift belongs to (Monday of that week)
+            week_start = shift.date - timedelta(days=shift.date.weekday())
+            affected_week_starts.add(week_start)
 
-        # If this is a patrol shift, also remove from linked standby
-        if shift.shift_type == 'patrol':
-            standby_shifts = Shift.query.filter(
-                Shift.source_shift_id == shift.id,
-                Shift.shift_type == 'standby',
-            ).all()
-            for standby in standby_shifts:
-                standby_assignment = ShiftAssignment.query.filter_by(
-                    shift_id=standby.id,
-                    soldier_id=soldier_id,
-                    status='assigned',
-                ).first()
-                if standby_assignment:
-                    db.session.delete(standby_assignment)
-                    removed_count += 1
+            # If this is a patrol shift, also remove from linked standby
+            if shift.shift_type == 'patrol':
+                standby_shifts = Shift.query.filter(
+                    Shift.source_shift_id == shift.id,
+                    Shift.shift_type == 'standby',
+                ).all()
+                for standby in standby_shifts:
+                    standby_assignment = ShiftAssignment.query.filter_by(
+                        shift_id=standby.id,
+                        soldier_id=soldier_id,
+                        status='assigned',
+                    ).first()
+                    if standby_assignment:
+                        db.session.delete(standby_assignment)
+                        removed_count += 1
 
-        db.session.delete(assignment)
-        removed_count += 1
+            db.session.delete(assignment)
+            removed_count += 1
 
     db.session.flush()
 
@@ -381,38 +382,39 @@ def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int]
     standby_shifts = query.all()
 
     count = 0
-    for standby in standby_shifts:
-        # Get source patrol assignments
-        source_assignments = ShiftAssignment.query.filter_by(
-            shift_id=standby.source_shift_id, status='assigned'
-        ).all()
-        source_soldier_ids = {sa.soldier_id for sa in source_assignments}
+    with db.session.no_autoflush:
+        for standby in standby_shifts:
+            # Get source patrol assignments
+            source_assignments = ShiftAssignment.query.filter_by(
+                shift_id=standby.source_shift_id, status='assigned'
+            ).all()
+            source_soldier_ids = {sa.soldier_id for sa in source_assignments}
 
-        # Get current standby assignments
-        existing_assignments = ShiftAssignment.query.filter_by(
-            shift_id=standby.id, status='assigned'
-        ).all()
-        existing_soldier_ids = {ea.soldier_id for ea in existing_assignments}
+            # Get current standby assignments
+            existing_assignments = ShiftAssignment.query.filter_by(
+                shift_id=standby.id, status='assigned'
+            ).all()
+            existing_soldier_ids = {ea.soldier_id for ea in existing_assignments}
 
-        # Skip if already in sync
-        if source_soldier_ids == existing_soldier_ids:
-            continue
+            # Skip if already in sync
+            if source_soldier_ids == existing_soldier_ids:
+                continue
 
-        # Clear stale standby assignments and re-copy from patrol
-        for ea in existing_assignments:
-            db.session.delete(ea)
+            # Clear stale standby assignments and re-copy from patrol
+            for ea in existing_assignments:
+                db.session.delete(ea)
 
-        # Flush deletes before inserting to avoid duplicate key on autoflush
-        db.session.flush()
+            # Flush deletes before inserting to avoid duplicate key
+            db.session.flush()
 
-        for sa in source_assignments:
-            assignment = ShiftAssignment(
-                shift_id=standby.id,
-                soldier_id=sa.soldier_id,
-                assigned_by='auto',
-            )
-            db.session.add(assignment)
-            count += 1
+            for sa in source_assignments:
+                assignment = ShiftAssignment(
+                    shift_id=standby.id,
+                    soldier_id=sa.soldier_id,
+                    assigned_by='auto',
+                )
+                db.session.add(assignment)
+                count += 1
 
     return count
 
