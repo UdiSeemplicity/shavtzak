@@ -230,6 +230,19 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                 (ea.shift.start_time, ea.shift.end_time)
             )
 
+    # Compute average shift count for catch-up capping
+    if history:
+        avg_total_shifts = sum(h.total_shift_count for h in history.values()) / len(history)
+    else:
+        avg_total_shifts = 0.0
+
+    # Load imbalance threshold from DB config
+    from app.models.mahlaka_config import get_config as _get_cfg
+    _imbalance_threshold = 3
+    if mahlaka_id:
+        _cfg = _get_cfg(mahlaka_id)
+        _imbalance_threshold = _cfg.imbalance_threshold
+
     assigned_count = 0
     unassigned_shifts = []
 
@@ -245,6 +258,8 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                 best = _find_best_candidate(
                     shift, soldiers, blocked, history, assigned_intervals,
                     acceptable_roles=acceptable_roles, sc=sc,
+                    avg_total_shifts=avg_total_shifts,
+                    imbalance_threshold=_imbalance_threshold,
                 )
                 if best:
                     assignment = ShiftAssignment(
@@ -525,25 +540,40 @@ def _has_enough_rest(soldier_id: int, shift: Shift, history: Dict[int, SoldierHi
 
 
 def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory,
-                   post_id: int, sc: SchedulingConfig) -> float:
+                   post_id: int, sc: SchedulingConfig,
+                   avg_total_shifts: float = 0.0,
+                   imbalance_threshold: int = 3) -> float:
     """Compute assignment score. Lower = better candidate.
 
     Priority: post diversity > rest > fairness (total shifts).
+
+    Soldiers returning from home (0 shifts) get a capped advantage:
+    their effective count is at most `imbalance_threshold` below the
+    group average, so they catch up gradually instead of being assigned
+    to every shift at once.
     """
     score = 0.0
 
+    # Cap the catch-up advantage: soldiers can't benefit from being more than
+    # imbalance_threshold shifts below the average
+    floor = max(0, avg_total_shifts - imbalance_threshold)
+    effective_total = max(history_entry.total_shift_count, floor)
+    effective_guard = max(history_entry.guard_count, floor / 2) if history_entry.total_shift_count == 0 else history_entry.guard_count
+    effective_patrol = max(history_entry.patrol_count, floor / 2) if history_entry.total_shift_count == 0 else history_entry.patrol_count
+    effective_night = max(history_entry.night_count, floor / 3) if history_entry.total_shift_count == 0 else history_entry.night_count
+
     # Fairness: penalize soldiers with more total shifts (equality)
-    score += history_entry.total_shift_count * sc.weight_total_shifts
+    score += effective_total * sc.weight_total_shifts
 
     # Type balance: spread guard/patrol evenly per soldier
     if shift.shift_type == 'guard':
-        score += history_entry.guard_count * sc.weight_type_shifts
+        score += effective_guard * sc.weight_type_shifts
     else:
-        score += history_entry.patrol_count * sc.weight_type_shifts
+        score += effective_patrol * sc.weight_type_shifts
 
     # Night balance: penalize soldiers who already have more night shifts
     if shift.is_night_shift:
-        score += history_entry.night_count * sc.weight_night_shifts
+        score += effective_night * sc.weight_night_shifts
 
     same_post_count = history_entry.post_counts.get(post_id, 0)
 
@@ -576,6 +606,8 @@ def _find_best_candidate(
     assigned_intervals: Dict[int, List[tuple]],
     acceptable_roles: Optional[Set[str]] = None,
     sc: SchedulingConfig = None,
+    avg_total_shifts: float = 0.0,
+    imbalance_threshold: int = 3,
 ) -> Optional[Soldier]:
     """Find the best soldier for a shift based on scoring and optional role filter.
 
@@ -608,7 +640,9 @@ def _find_best_candidate(
         if _has_overlap(soldier.id, shift, assigned_intervals):
             continue
 
-        score = _compute_score(soldier, shift, history[soldier.id], shift.post_id, sc)
+        score = _compute_score(soldier, shift, history[soldier.id], shift.post_id, sc,
+                               avg_total_shifts=avg_total_shifts,
+                               imbalance_threshold=imbalance_threshold)
 
         if _has_enough_rest(soldier.id, shift, history, assigned_intervals, sc):
             rested_candidates.append((soldier, score))
