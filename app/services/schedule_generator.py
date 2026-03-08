@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta, time
 from app.extensions import db
 from app.models.shift import Shift
+from app.models.assignment import ShiftAssignment
 from app.models.post import Post
 
 
@@ -107,17 +108,25 @@ def _generate_standby_shifts(week_start: date, week_end: date) -> int:
             standby_start = patrol.end_time
             standby_end = standby_start + duration
 
-            # Skip if standby already exists for this slot
-            existing = Shift.query.filter_by(
+            # Check for ANY existing shift on the standby post at this time
+            # (regardless of shift_type — old ones may have 'guard' from before)
+            existing_shifts = Shift.query.filter_by(
                 post_id=standby_post.id,
                 start_time=standby_start,
-                shift_type='standby',
-            ).first()
-            if existing:
-                # Fix orphan standby shifts that were created before
-                # the source_shift_id feature — link them to the patrol
-                if existing.source_shift_id is None:
-                    existing.source_shift_id = patrol.id
+            ).all()
+
+            if existing_shifts:
+                # Keep the first one, delete duplicates
+                primary = existing_shifts[0]
+                for dup in existing_shifts[1:]:
+                    ShiftAssignment.query.filter_by(shift_id=dup.id).delete()
+                    db.session.delete(dup)
+
+                # Ensure correct type and link
+                if primary.shift_type != 'standby':
+                    primary.shift_type = 'standby'
+                if primary.source_shift_id is None:
+                    primary.source_shift_id = patrol.id
                     count += 1
                 continue
 
