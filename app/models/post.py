@@ -47,6 +47,10 @@ class Post(db.Model):
     shift_duration_hours = db.Column(db.Integer, nullable=False, default=4)
     shift_start_time = db.Column(db.Time, nullable=False, default=time(6, 0))  # default 06:00
 
+    # Location (for weather display) — nullable, falls back to mahlaka config
+    latitude = db.Column(db.Float, nullable=True)
+    longitude = db.Column(db.Float, nullable=True)
+
     shifts = db.relationship('Shift', back_populates='post')
     templates = db.relationship('ShiftTemplate', back_populates='post')
     role_requirements = db.relationship('PostRoleRequirement', back_populates='post',
