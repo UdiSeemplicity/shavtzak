@@ -537,6 +537,30 @@ def _has_overlap(soldier_id: int, shift: Shift, assigned_intervals: Dict[int, Li
     return False
 
 
+def _had_night_shift_previous_night(soldier_id: int, shift: Shift,
+                                     assigned_intervals: Dict[int, List[tuple]]) -> bool:
+    """Check if soldier had a night shift the previous night (back-to-back nights blocked)."""
+    if not shift.is_night_shift:
+        return False
+
+    # Determine which "night" this shift belongs to
+    if shift.start_time.hour >= 22:
+        this_night = shift.start_time.date()
+    else:  # 00:00-05:59
+        this_night = shift.start_time.date() - timedelta(days=1)
+
+    prev_night = this_night - timedelta(days=1)
+
+    # Check if any assigned interval is a night shift on the previous night
+    for start, end in assigned_intervals.get(soldier_id, []):
+        if start.hour >= 22 or start.hour < 6:
+            interval_night = start.date() if start.hour >= 22 else start.date() - timedelta(days=1)
+            if interval_night == prev_night:
+                return True
+
+    return False
+
+
 def _has_enough_rest(soldier_id: int, shift: Shift, history: Dict[int, SoldierHistory],
                      assigned_intervals: Dict[int, List[tuple]],
                      sc: SchedulingConfig) -> bool:
@@ -638,6 +662,8 @@ def _find_best_candidate(
         if _is_blocked(soldier.id, shift, blocked):
             continue
         if _has_overlap(soldier.id, shift, assigned_intervals):
+            continue
+        if _had_night_shift_previous_night(soldier.id, shift, assigned_intervals):
             continue
 
         score = _compute_score(soldier, shift, history[soldier.id], shift.post_id, sc)
