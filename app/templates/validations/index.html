@@ -354,6 +354,45 @@
 
 <div class="algo-tab-content" data-algo="v2" style="display:none;">
 <div class="rules-grid">
+    <!-- Card 1: Role Mapping (shared) -->
+    <div class="rules-card">
+        <h3>מיפוי תפקידים</h3>
+        <p class="rules-desc">איזה תפקיד חייל ממלא איזו דרישה בעמדה</p>
+        <table class="rules-table">
+            <thead>
+                <tr>
+                    <th>דרישת עמדה</th>
+                    <th>תפקידים מתאימים</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for rm in role_mapping %}
+                <tr>
+                    <td><strong>{{ rm.requirement }}</strong></td>
+                    <td>{{ rm.roles }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% if post_restrictions %}
+        <div class="rules-note">
+            <strong>חיילים מוגבלים לעמדה:</strong>
+            {% for pr in post_restrictions %}
+            <span class="restriction-badge">{{ pr.soldier }} &larr; רק ב{{ pr.post }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% if post_exclusions %}
+        <div class="rules-note">
+            <strong>חסימות עמדה:</strong>
+            {% for pe in post_exclusions %}
+            <span class="restriction-badge" style="background:#fee2e2; color:#991b1b;">{{ pe.role }} &larr; {{ pe.exclusion }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Card 2: V2 Constraints -->
     <div class="rules-card">
         <h3>אלגוריתם חדש (v2)</h3>
         <p class="rules-desc">האלגוריתם החדש ריק כרגע — אילוצים יתווספו בהדרגה</p>
