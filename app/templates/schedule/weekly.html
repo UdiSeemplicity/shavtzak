@@ -40,7 +40,7 @@
         <input type="hidden" name="week_start" value="{{ week_start.isoformat() }}">
         <button type="submit" class="btn btn-primary">ייצר משמרות מתבניות</button>
     </form>
-    {# <button type="button" class="btn btn-success" onclick="showAssignModal()">שבץ אוטומטית</button> #}
+    <button type="button" class="btn btn-success" onclick="showAssignModal()">שבץ אוטומטית</button>
     <a href="{{ url_for('schedule.weekly_view') }}" class="btn">שבוע נוכחי</a>
     <form method="POST" action="{{ url_for('schedule.clear_week') }}" class="inline-form"
           onsubmit="return confirm('למחוק את כל המשמרות של השבוע?')">
