@@ -134,8 +134,14 @@ def _get_standby_for_patrol(shift_id, week_start, week_end):
 def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                  post_ids: List[int] = None,
                  time_from: time = None, time_to: time = None,
-                 mahlaka_id: int = None) -> AssignmentResult:
+                 mahlaka_id: int = None, algorithm: str = 'default') -> AssignmentResult:
     """Auto-assign soldiers to unassigned shifts, with optional date/post/time filters."""
+    if algorithm == 'v2':
+        from app.services.assignment_engine_v2 import assign_week_v2
+        return assign_week_v2(week_start, date_from=date_from, date_to=date_to,
+                              post_ids=post_ids, time_from=time_from, time_to=time_to,
+                              mahlaka_id=mahlaka_id)
+
     week_end = week_start + timedelta(days=7)
     now = datetime.now()
 

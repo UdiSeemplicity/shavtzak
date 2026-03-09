@@ -121,9 +121,10 @@ def auto_assign():
     snapshot.pending_approval = True
     db.session.commit()
 
+    algorithm = request.form.get('algorithm', 'default')
     result = assign_week(week_start, date_from=date_from, date_to=date_to,
                          post_ids=post_ids, time_from=time_from, time_to=time_to,
-                         mahlaka_id=current_user.mahlaka_id)
+                         mahlaka_id=current_user.mahlaka_id, algorithm=algorithm)
     flash(f'טיוטת שיבוץ: {result.assigned_count} שובצו, {result.unassigned_count} לא שובצו — ממתין לאישור', 'info')
     return redirect(url_for('schedule.weekly_view', week=week_start.isoformat()))
 
