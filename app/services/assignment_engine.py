@@ -220,6 +220,8 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
 
     # Track assignments made during this run
     assigned_intervals: Dict[int, List[tuple]] = {s.id: [] for s in soldiers}
+    # Track patrol dates per soldier for same-day penalty
+    patrol_dates: Dict[int, List[date]] = {s.id: [] for s in soldiers}
 
     # Pre-load existing assignments for overlap checking
     existing_assignments = ShiftAssignment.query.join(Shift).filter(
@@ -232,6 +234,8 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
             assigned_intervals[ea.soldier_id].append(
                 (ea.shift.start_time, ea.shift.end_time)
             )
+            if ea.shift.shift_type == 'patrol':
+                patrol_dates[ea.soldier_id].append(ea.shift.date)
 
     assigned_count = 0
     unassigned_shifts = []
@@ -248,6 +252,7 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                 best = _find_best_candidate(
                     shift, soldiers, blocked, history, assigned_intervals,
                     acceptable_roles=acceptable_roles, sc=sc,
+                    patrol_dates=patrol_dates,
                 )
                 if best:
                     assignment = ShiftAssignment(
@@ -258,8 +263,9 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                     db.session.add(assignment)
                     assigned_intervals[best.id].append((shift.start_time, shift.end_time))
 
-                    # If this is a patrol shift with a linked standby, block that time too
+                    # If this is a patrol shift, track the date and block standby time too
                     if shift.shift_type == 'patrol':
+                        patrol_dates[best.id].append(shift.date)
                         standby = _get_standby_for_patrol(shift.id, week_start, week_end)
                         if standby:
                             assigned_intervals[best.id].append(
@@ -573,7 +579,7 @@ def _has_enough_rest(soldier_id: int, shift: Shift, history: Dict[int, SoldierHi
 
 def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory,
                    post_id: int, sc: SchedulingConfig,
-                   assigned_intervals: Dict[int, List[tuple]] = None) -> float:
+                   patrol_dates: Dict[int, List[date]] = None) -> float:
     """Compute assignment score. Lower = better candidate.
 
     Priority: post diversity > rest > fairness (total shifts).
@@ -594,12 +600,8 @@ def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory
         score += history_entry.night_count * sc.weight_night_shifts
 
     # Same-day penalty: discourage assigning a soldier to multiple patrols on the same day
-    if assigned_intervals and shift.shift_type == 'patrol':
-        shift_date = shift.date
-        same_day_count = 0
-        for start, end in assigned_intervals.get(soldier.id, []):
-            if start.date() == shift_date or (end - timedelta(hours=1)).date() == shift_date:
-                same_day_count += 1
+    if patrol_dates and shift.shift_type == 'patrol':
+        same_day_count = patrol_dates.get(soldier.id, []).count(shift.date)
         score += same_day_count * sc.weight_same_day_penalty
 
     same_post_count = history_entry.post_counts.get(post_id, 0)
@@ -633,6 +635,7 @@ def _find_best_candidate(
     assigned_intervals: Dict[int, List[tuple]],
     acceptable_roles: Optional[Set[str]] = None,
     sc: SchedulingConfig = None,
+    patrol_dates: Dict[int, List[date]] = None,
 ) -> Optional[Soldier]:
     """Find the best soldier for a shift based on scoring and optional role filter.
 
@@ -666,7 +669,7 @@ def _find_best_candidate(
         if _has_overlap(soldier.id, shift, assigned_intervals):
             continue
 
-        score = _compute_score(soldier, shift, history[soldier.id], shift.post_id, sc, assigned_intervals)
+        score = _compute_score(soldier, shift, history[soldier.id], shift.post_id, sc, patrol_dates)
 
         if _had_night_shift_previous_night(soldier.id, shift, assigned_intervals):
             # Consecutive nights: last resort, heavy penalty
