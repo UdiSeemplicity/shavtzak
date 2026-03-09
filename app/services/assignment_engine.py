@@ -409,6 +409,12 @@ def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int]
             db.session.flush()
 
             for sa in source_assignments:
+                # Skip if already assigned (avoid duplicate key on manual assignments)
+                already = ShiftAssignment.query.filter_by(
+                    shift_id=standby.id, soldier_id=sa.soldier_id, status='assigned'
+                ).first()
+                if already:
+                    continue
                 assignment = ShiftAssignment(
                     shift_id=standby.id,
                     soldier_id=sa.soldier_id,
