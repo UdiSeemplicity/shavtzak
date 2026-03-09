@@ -53,20 +53,11 @@ def available_soldiers(shift_id):
     shift = Shift.query.get_or_404(shift_id)
     assigned_ids = {a.soldier_id for a in shift.assignments}
 
-    # Find soldiers not assigned to overlapping shifts
-    overlapping = db.session.query(ShiftAssignment.soldier_id).join(Shift).filter(
-        Shift.start_time < shift.end_time,
-        Shift.end_time > shift.start_time,
-        ShiftAssignment.status == 'assigned',
-    ).all()
-    busy_ids = {r[0] for r in overlapping}
-
-    # Show all active soldiers (including is_available=False for manual assignment)
-    # But exclude soldiers who are at home
+    # Show all active soldiers — no constraints for manual override
+    # Only exclude soldiers already assigned to this specific shift
     soldiers = Soldier.query.filter(
         Soldier.is_active == True,
-        Soldier.is_at_home == False,
-        ~Soldier.id.in_(assigned_ids | busy_ids),
+        ~Soldier.id.in_(assigned_ids),
     ).order_by(Soldier.last_name).all()
 
     # Compute needed roles for patrol posts
