@@ -103,6 +103,12 @@
 <!-- ── Section C: Assignment Rules ── -->
 <h2>חוקי שיבוץ</h2>
 
+<div class="algo-tabs">
+    <button class="algo-tab active" data-algo="v1" onclick="switchAlgoTab('v1')">אלגוריתם נוכחי (v1)</button>
+    <button class="algo-tab" data-algo="v2" onclick="switchAlgoTab('v2')">אלגוריתם חדש (v2)</button>
+</div>
+
+<div class="algo-tab-content" data-algo="v1">
 <div class="rules-grid">
     <!-- Card 1: Role Mapping -->
     <div class="rules-card">
@@ -344,4 +350,29 @@
         </div>
     </div>
 </div>
+</div>{# end algo-tab-content v1 #}
+
+<div class="algo-tab-content" data-algo="v2" style="display:none;">
+<div class="rules-grid">
+    <div class="rules-card">
+        <h3>אלגוריתם חדש (v2)</h3>
+        <p class="rules-desc">האלגוריתם החדש ריק כרגע — אילוצים יתווספו בהדרגה</p>
+        <div class="v2-constraints-list">
+            <h4>אילוצים פעילים</h4>
+            <p style="color:#6b7280; font-size:0.85rem;">טרם הוגדרו אילוצים. כל אילוץ שיתווסף לקוד יופיע כאן.</p>
+        </div>
+    </div>
+</div>
+</div>{# end algo-tab-content v2 #}
+
+<script>
+function switchAlgoTab(algo) {
+    document.querySelectorAll('.algo-tab').forEach(function(tab) {
+        tab.classList.toggle('active', tab.dataset.algo === algo);
+    });
+    document.querySelectorAll('.algo-tab-content').forEach(function(content) {
+        content.style.display = content.dataset.algo === algo ? '' : 'none';
+    });
+}
+</script>
 {% endblock %}
