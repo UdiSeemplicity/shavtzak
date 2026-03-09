@@ -394,12 +394,23 @@
 
     <!-- Card 2: V2 Constraints -->
     <div class="rules-card">
-        <h3>אלגוריתם חדש (v2)</h3>
-        <p class="rules-desc">האלגוריתם החדש ריק כרגע — אילוצים יתווספו בהדרגה</p>
-        <div class="v2-constraints-list">
-            <h4>אילוצים פעילים</h4>
-            <p style="color:#6b7280; font-size:0.85rem;">טרם הוגדרו אילוצים. כל אילוץ שיתווסף לקוד יופיע כאן.</p>
-        </div>
+        <h3>אילוצים פעילים</h3>
+        <p class="rules-desc">האילוצים שהאלגוריתם החדש מפעיל כרגע</p>
+        <ol class="rules-steps">
+            <li><strong>מילוי בסיסי:</strong> לכל משמרת שצריכה חיילים — שבץ חייל זמין (פעיל, זמין, לא בבית)</li>
+            <li><strong>מניעת חפיפה:</strong> חייל לא ישובץ למשמרת שחופפת בזמן למשמרת שכבר שובץ אליה</li>
+            <li><strong>התאמת תפקיד:</strong> בסיור — נהג/מפקד/חייל לפי דרישות העמדה</li>
+            <li><strong>כוננות:</strong> משוכפלת אוטומטית מהסיור</li>
+        </ol>
+        <h4 style="margin-top:1rem;">מה עוד לא קיים (בהשוואה ל-v1)</h4>
+        <ul style="font-size:0.85rem; color:#6b7280; padding-right:1.2rem;">
+            <li>שוויוניות (פיזור משמרות שווה)</li>
+            <li>מנוחה מינימלית</li>
+            <li>חסימות חיילים (constraints)</li>
+            <li>גיוון עמדות</li>
+            <li>איזון לילות</li>
+            <li>עונש יום כפול</li>
+        </ul>
     </div>
 </div>
 </div>{# end algo-tab-content v2 #}
