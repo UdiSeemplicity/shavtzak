@@ -36,6 +36,7 @@ class SchedulingConfig:
     weight_restricted_role: float = 60.0
     weight_night_shifts: float = 8.0
     weight_tired_penalty: float = 50.0
+    weight_same_day_penalty: float = 40.0
     tiebreaker_max: float = 0.5
     standby_counts_as_rest: bool = False
     onboarding_duration_days: int = 7
@@ -571,7 +572,8 @@ def _has_enough_rest(soldier_id: int, shift: Shift, history: Dict[int, SoldierHi
 
 
 def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory,
-                   post_id: int, sc: SchedulingConfig) -> float:
+                   post_id: int, sc: SchedulingConfig,
+                   assigned_intervals: Dict[int, List[tuple]] = None) -> float:
     """Compute assignment score. Lower = better candidate.
 
     Priority: post diversity > rest > fairness (total shifts).
@@ -590,6 +592,15 @@ def _compute_score(soldier: Soldier, shift: Shift, history_entry: SoldierHistory
     # Night balance: penalize soldiers who already have more night shifts
     if shift.is_night_shift:
         score += history_entry.night_count * sc.weight_night_shifts
+
+    # Same-day penalty: discourage assigning a soldier to multiple patrols on the same day
+    if assigned_intervals and shift.shift_type == 'patrol':
+        shift_date = shift.date
+        same_day_count = 0
+        for start, end in assigned_intervals.get(soldier.id, []):
+            if start.date() == shift_date or (end - timedelta(hours=1)).date() == shift_date:
+                same_day_count += 1
+        score += same_day_count * sc.weight_same_day_penalty
 
     same_post_count = history_entry.post_counts.get(post_id, 0)
 
@@ -655,7 +666,7 @@ def _find_best_candidate(
         if _has_overlap(soldier.id, shift, assigned_intervals):
             continue
 
-        score = _compute_score(soldier, shift, history[soldier.id], shift.post_id, sc)
+        score = _compute_score(soldier, shift, history[soldier.id], shift.post_id, sc, assigned_intervals)
 
         if _had_night_shift_previous_night(soldier.id, shift, assigned_intervals):
             # Consecutive nights: last resort, heavy penalty
