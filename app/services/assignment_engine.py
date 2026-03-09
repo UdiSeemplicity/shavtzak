@@ -36,7 +36,7 @@ class SchedulingConfig:
     weight_restricted_role: float = 60.0
     weight_night_shifts: float = 8.0
     weight_tired_penalty: float = 50.0
-    weight_same_day_penalty: float = 40.0
+    weight_same_day_penalty: float = 80.0
     tiebreaker_max: float = 0.5
     standby_counts_as_rest: bool = False
     onboarding_duration_days: int = 7
