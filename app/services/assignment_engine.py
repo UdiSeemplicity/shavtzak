@@ -303,14 +303,13 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
 
 def remove_conflicting_assignments(soldier_id: int, constraint_start: datetime,
                                      constraint_end: datetime,
-                                     mahlaka_id: int = None) -> tuple:
-    """Remove a soldier from shifts that overlap with a constraint, then re-assign.
+                                     mahlaka_id: int = None) -> int:
+    """Remove a soldier from shifts that overlap with a constraint.
 
     Called when an 'unavailable' constraint is added. Finds all overlapping
-    assignments (future, unlocked), deletes them (including linked standby),
-    and re-runs the assignment engine to fill the empty slots.
+    assignments (future, unlocked) and deletes them (including linked standby).
 
-    Returns (removed_count, reassigned_count).
+    Returns removed_count.
     """
     now = datetime.now()
 
@@ -325,22 +324,13 @@ def remove_conflicting_assignments(soldier_id: int, constraint_start: datetime,
     ).all()
 
     if not conflicting:
-        return (0, 0)
+        return 0
 
     removed_count = 0
-    affected_week_starts = set()
-    affected_post_ids = set()
-    affected_dates = set()
 
     with db.session.no_autoflush:
         for assignment in conflicting:
             shift = assignment.shift
-
-            # Track the week this shift belongs to (Monday of that week)
-            week_start = shift.date - timedelta(days=shift.date.weekday())
-            affected_week_starts.add(week_start)
-            affected_post_ids.add(shift.post_id)
-            affected_dates.add(shift.date)
 
             # If this is a patrol shift, also remove from linked standby
             if shift.shift_type == 'patrol':
@@ -363,20 +353,7 @@ def remove_conflicting_assignments(soldier_id: int, constraint_start: datetime,
 
     db.session.flush()
 
-    # Re-assign only the vacated shifts (not the whole week)
-    reassigned_count = 0
-    if affected_dates:
-        date_from = min(affected_dates)
-        date_to = max(affected_dates)
-        for ws in sorted(affected_week_starts):
-            result = assign_week(
-                ws, date_from=date_from, date_to=date_to,
-                post_ids=list(affected_post_ids),
-                mahlaka_id=mahlaka_id,
-            )
-            reassigned_count += result.assigned_count
-
-    return (removed_count, reassigned_count)
+    return removed_count
 
 
 def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int] = None) -> int:
@@ -656,6 +633,7 @@ def _find_best_candidate(
 
     rested_candidates = []
     tired_candidates = []
+    consecutive_night_candidates = []
 
     post_name = shift.post.name if shift.post else ''
 
@@ -676,12 +654,13 @@ def _find_best_candidate(
             continue
         if _has_overlap(soldier.id, shift, assigned_intervals):
             continue
-        if _had_night_shift_previous_night(soldier.id, shift, assigned_intervals):
-            continue
 
         score = _compute_score(soldier, shift, history[soldier.id], shift.post_id, sc)
 
-        if _has_enough_rest(soldier.id, shift, history, assigned_intervals, sc):
+        if _had_night_shift_previous_night(soldier.id, shift, assigned_intervals):
+            # Consecutive nights: last resort, heavy penalty
+            consecutive_night_candidates.append((soldier, score + sc.weight_tired_penalty * 2))
+        elif _has_enough_rest(soldier.id, shift, history, assigned_intervals, sc):
             rested_candidates.append((soldier, score))
         elif soldier.restricted_to_post_id == shift.post_id:
             # Restricted soldiers compete in the rested pool even when tired,
@@ -691,8 +670,13 @@ def _find_best_candidate(
             # Tired soldiers get a penalty but are still considered
             tired_candidates.append((soldier, score + sc.weight_tired_penalty))
 
-    # Prefer rested soldiers; fall back to tired ones if none available
-    candidates = rested_candidates if rested_candidates else tired_candidates
+    # Three-tier fallback: rested → tired → consecutive night
+    if rested_candidates:
+        candidates = rested_candidates
+    elif tired_candidates:
+        candidates = tired_candidates
+    else:
+        candidates = consecutive_night_candidates
 
     if not candidates:
         return None
