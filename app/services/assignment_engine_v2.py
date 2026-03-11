@@ -164,9 +164,11 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
     # Needed because inside no_autoflush, DB queries can't see pending session objects
     assigned_pairs: set = set()
 
-    # Pre-load existing assignments
+    # Pre-load existing assignments (look back 2 days for rest/overlap checks
+    # at the week boundary — e.g. Saturday 21:00 shift affects Sunday 01:00)
+    lookback_start = actual_start - timedelta(days=2)
     existing_assignments = ShiftAssignment.query.join(Shift).filter(
-        Shift.date >= week_start,
+        Shift.date >= lookback_start,
         Shift.date < week_end,
         ShiftAssignment.status == 'assigned',
     ).all()
