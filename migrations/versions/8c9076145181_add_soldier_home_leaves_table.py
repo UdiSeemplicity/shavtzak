@@ -39,11 +39,18 @@ def upgrade():
 
     # Data migration: create home leave records for soldiers currently at home
     bind = op.get_bind()
-    bind.execute(sa.text(
-        "INSERT INTO soldier_home_leaves (soldier_id, start_date, end_date, reason, created_at) "
-        "SELECT id, CURRENT_DATE, CURRENT_DATE + 7, 'מועבר ממצב בבית קיים', NOW() "
-        "FROM soldiers WHERE is_at_home = true"
-    ))
+    if bind.dialect.name == 'mysql':
+        bind.execute(sa.text(
+            "INSERT INTO soldier_home_leaves (soldier_id, start_date, end_date, reason, created_at) "
+            "SELECT id, CURRENT_DATE(), DATE_ADD(CURRENT_DATE(), INTERVAL 7 DAY), 'מועבר ממצב בבית קיים', NOW() "
+            "FROM soldiers WHERE is_at_home = 1"
+        ))
+    else:
+        bind.execute(sa.text(
+            "INSERT INTO soldier_home_leaves (soldier_id, start_date, end_date, reason, created_at) "
+            "SELECT id, CURRENT_DATE, CURRENT_DATE + 7, 'מועבר ממצב בבית קיים', NOW() "
+            "FROM soldiers WHERE is_at_home = true"
+        ))
 
     # ### end Alembic commands ###
 

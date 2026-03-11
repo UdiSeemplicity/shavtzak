@@ -25,11 +25,18 @@ def upgrade():
     op.add_column('soldier_home_leaves', sa.Column('end_time', sa.DateTime(), nullable=True))
 
     # Copy data: start_date → start_time (at 00:00), end_date → end_time (at 23:59)
-    bind.execute(sa.text(
-        "UPDATE soldier_home_leaves "
-        "SET start_time = start_date::timestamp, "
-        "    end_time = end_date::timestamp + interval '23 hours 59 minutes'"
-    ))
+    if bind.dialect.name == 'mysql':
+        bind.execute(sa.text(
+            "UPDATE soldier_home_leaves "
+            "SET start_time = CAST(start_date AS DATETIME), "
+            "    end_time = CAST(CONCAT(end_date, ' 23:59:00') AS DATETIME)"
+        ))
+    else:
+        bind.execute(sa.text(
+            "UPDATE soldier_home_leaves "
+            "SET start_time = start_date::timestamp, "
+            "    end_time = end_date::timestamp + interval '23 hours 59 minutes'"
+        ))
 
     # Make non-nullable
     op.alter_column('soldier_home_leaves', 'start_time', nullable=False)
@@ -50,10 +57,16 @@ def downgrade():
     op.add_column('soldier_home_leaves', sa.Column('end_date', sa.Date(), nullable=True))
 
     # Copy data back
-    bind.execute(sa.text(
-        "UPDATE soldier_home_leaves "
-        "SET start_date = start_time::date, end_date = end_time::date"
-    ))
+    if bind.dialect.name == 'mysql':
+        bind.execute(sa.text(
+            "UPDATE soldier_home_leaves "
+            "SET start_date = DATE(start_time), end_date = DATE(end_time)"
+        ))
+    else:
+        bind.execute(sa.text(
+            "UPDATE soldier_home_leaves "
+            "SET start_date = start_time::date, end_date = end_time::date"
+        ))
 
     op.alter_column('soldier_home_leaves', 'start_date', nullable=False)
     op.alter_column('soldier_home_leaves', 'end_date', nullable=False)
