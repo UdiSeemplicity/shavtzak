@@ -315,7 +315,7 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
 
     # Second pass: ensure every shift has at least 1 soldier
     coverage_count = _ensure_minimum_coverage(
-        week_start, week_end, soldiers, blocked, post_ids
+        actual_start, actual_end, soldiers, blocked, post_ids
     )
     assigned_count += coverage_count
 
