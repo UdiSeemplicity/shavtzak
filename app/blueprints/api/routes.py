@@ -3,12 +3,12 @@ from flask_login import current_user
 from app.blueprints.api import api_bp
 from app.auth_utils import admin_required
 from app.extensions import db
-from app.models.soldier import Soldier
+from app.models.soldier import Soldier, SoldierHomeLeave, refresh_is_at_home, batch_refresh_at_home
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
 from app.models.post import REQUIREMENT_ROLE_LABELS
 from app.models.role import get_role_labels
-from app.services.assignment_engine import compute_role_slots
+from app.services.assignment_engine import compute_role_slots, remove_conflicting_assignments
 from datetime import datetime, timedelta, date as date_type, time as time_type
 
 
@@ -43,7 +43,32 @@ def toggle_availability(soldier_id):
 @admin_required
 def toggle_at_home(soldier_id):
     soldier = Soldier.query.get_or_404(soldier_id)
-    soldier.is_at_home = not soldier.is_at_home
+    now = datetime.now()
+
+    if soldier.is_at_home:
+        # Returning to base: end all active leaves (set end_time to now)
+        active_leaves = SoldierHomeLeave.query.filter(
+            SoldierHomeLeave.soldier_id == soldier.id,
+            SoldierHomeLeave.start_time <= now,
+            SoldierHomeLeave.end_time >= now,
+        ).all()
+        for leave in active_leaves:
+            if leave.start_time >= now:
+                # Leave hasn't started yet — delete it
+                db.session.delete(leave)
+            else:
+                leave.end_time = now
+        soldier.is_at_home = False
+    else:
+        # Going home: create a leave starting now with default 7 days
+        leave = SoldierHomeLeave(
+            soldier_id=soldier.id,
+            start_time=now,
+            end_time=now + timedelta(days=7),
+        )
+        db.session.add(leave)
+        soldier.is_at_home = True
+
     db.session.commit()
     return jsonify({'id': soldier.id, 'is_at_home': soldier.is_at_home})
 
@@ -246,3 +271,88 @@ def bulk_clear_assignments():
     ).delete(synchronize_session=False)
     db.session.commit()
     return jsonify({'deleted': count})
+
+
+# ── Bulk Soldier Operations ──────────────────────────────────────
+
+@api_bp.route('/soldiers/bulk/send-home', methods=['POST'])
+@admin_required
+def bulk_send_home():
+    """Send multiple soldiers home at once."""
+    data = request.get_json()
+    soldier_ids = data.get('soldier_ids', [])
+    start_str = data.get('start_time')
+    end_str = data.get('end_time')
+    reason = data.get('reason', '')
+
+    if not soldier_ids:
+        return jsonify({'error': 'לא נבחרו חיילים'}), 400
+    if not start_str or not end_str:
+        return jsonify({'error': 'חסרים תאריכי התחלה וסיום'}), 400
+
+    start_time = datetime.fromisoformat(start_str)
+    end_time = datetime.fromisoformat(end_str)
+
+    if end_time <= start_time:
+        return jsonify({'error': 'זמן סיום חייב להיות אחרי זמן התחלה'}), 400
+
+    soldiers = Soldier.query.filter(Soldier.id.in_(soldier_ids)).all()
+    sent_count = 0
+    total_removed = 0
+
+    for soldier in soldiers:
+        leave = SoldierHomeLeave(
+            soldier_id=soldier.id,
+            start_time=start_time,
+            end_time=end_time,
+            reason=reason,
+        )
+        db.session.add(leave)
+        refresh_is_at_home(soldier)
+        sent_count += 1
+
+        # Auto-remove conflicting shift assignments
+        removed = remove_conflicting_assignments(
+            soldier.id, start_time, end_time,
+            mahlaka_id=current_user.mahlaka_id,
+        )
+        total_removed += removed
+
+    db.session.commit()
+    return jsonify({
+        'sent_home': sent_count,
+        'assignments_removed': total_removed,
+    })
+
+
+@api_bp.route('/soldiers/bulk/return-home', methods=['POST'])
+@admin_required
+def bulk_return_to_base():
+    """Return multiple soldiers to base at once."""
+    data = request.get_json()
+    soldier_ids = data.get('soldier_ids', [])
+
+    if not soldier_ids:
+        return jsonify({'error': 'לא נבחרו חיילים'}), 400
+
+    now = datetime.now()
+    soldiers = Soldier.query.filter(Soldier.id.in_(soldier_ids)).all()
+    returned_count = 0
+
+    for soldier in soldiers:
+        # End all active leaves
+        active_leaves = SoldierHomeLeave.query.filter(
+            SoldierHomeLeave.soldier_id == soldier.id,
+            SoldierHomeLeave.start_time <= now,
+            SoldierHomeLeave.end_time >= now,
+        ).all()
+        for leave in active_leaves:
+            if leave.start_time >= now:
+                db.session.delete(leave)
+            else:
+                leave.end_time = now
+        soldier.is_at_home = False
+        returned_count += 1
+
+    db.session.commit()
+    return jsonify({'returned': returned_count})

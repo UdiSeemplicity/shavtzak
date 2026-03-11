@@ -14,6 +14,7 @@
 <table class="data-table desktop-only" id="soldiers-table">
     <thead>
         <tr>
+            <th style="width: 30px;"><input type="checkbox" id="select-all-soldiers" onclick="selectAllSoldiers(this)"></th>
             <th>שם</th>
             <th>תפקיד</th>
             <th>טלפון</th>
@@ -25,6 +26,7 @@
     <tbody>
         {% for soldier in soldiers %}
         <tr class="{% if soldier.is_at_home %}at-home-row{% endif %}">
+            <td><input type="checkbox" class="soldier-checkbox" value="{{ soldier.id }}" onclick="toggleSoldierSelection(this)"></td>
             <td>
                 <a href="{{ url_for('soldiers.detail', soldier_id=soldier.id) }}">{{ soldier.full_name }}</a>
                 {% if soldier.id in blocked_ids %}
@@ -35,6 +37,9 @@
                 {% endif %}
                 {% if soldier.onboarding_until and soldier.onboarding_until > now %}
                 <span class="block-badge" style="background:#dbeafe; color:#1e40af;" title="בקליטה עד {{ soldier.onboarding_until.strftime('%d/%m/%Y') }}">קליטה</span>
+                {% endif %}
+                {% if soldier.is_at_home and soldier.id in leave_end_dates %}
+                <span class="block-badge" style="background:#fef2f2; color:#dc2626;" title="בבית עד {{ leave_end_dates[soldier.id].strftime('%d/%m/%Y %H:%M') }}">עד {{ leave_end_dates[soldier.id].strftime('%d/%m %H:%M') }}</span>
                 {% endif %}
             </td>
             <td>{{ role_labels.get(soldier.role, soldier.role) }}</td>
@@ -66,6 +71,7 @@
 <div class="mobile-cards" id="soldiers-mobile-cards">
     {% for soldier in soldiers %}
     <div class="soldier-card {% if soldier.is_at_home %}at-home-card{% endif %}" data-name="{{ soldier.full_name }}">
+        <input type="checkbox" class="soldier-checkbox soldier-card-checkbox" value="{{ soldier.id }}" onclick="event.stopPropagation(); toggleSoldierSelection(this)">
         <div class="soldier-card-header">
             <a href="{{ url_for('soldiers.detail', soldier_id=soldier.id) }}" class="soldier-card-name">
                 {{ soldier.full_name }}
@@ -75,6 +81,9 @@
             {% endif %}
             {% if soldier.onboarding_until and soldier.onboarding_until > now %}
             <span class="block-badge" style="background:#dbeafe; color:#1e40af;">קליטה</span>
+            {% endif %}
+            {% if soldier.is_at_home and soldier.id in leave_end_dates %}
+            <span class="block-badge" style="background:#fef2f2; color:#dc2626;">עד {{ leave_end_dates[soldier.id].strftime('%d/%m %H:%M') }}</span>
             {% endif %}
             <span class="soldier-card-role">{{ role_labels.get(soldier.role, soldier.role) }}</span>
         </div>
@@ -101,21 +110,241 @@
 {% if not soldiers %}
 <p class="empty-state">אין חיילים רשומים. <a href="{{ url_for('soldiers.new_soldier') }}">הוסף חייל חדש</a></p>
 {% endif %}
+
+{# ── Bulk Actions Toolbar ── #}
+<div id="bulk-toolbar">
+    <span id="bulk-count">נבחרו 0 חיילים</span>
+    <div class="bulk-buttons">
+        <button class="btn btn-warning btn-sm" onclick="showBulkSendHomeModal()">שלח הביתה</button>
+        <button class="btn btn-sm btn-primary" onclick="bulkReturnToBase()">החזר לבסיס</button>
+    </div>
+    <button class="btn btn-sm" onclick="deselectAllSoldiers()">ביטול</button>
+</div>
+
+{# ── Bulk Send Home Modal ── #}
+<div id="send-home-modal" class="bulk-modal-overlay" style="display:none" onclick="if(event.target===this)closeSendHomeModal()">
+    <div class="bulk-modal">
+        <h3>שליחה הביתה מרוכזת</h3>
+        <p id="send-home-modal-count" style="margin-bottom:1rem; color:#6b7280;"></p>
+        <div class="form-row" style="display:flex; gap:0.75rem; flex-wrap:wrap;">
+            <div class="form-group" style="flex:1; min-width:180px;">
+                <label for="bulk-leave-start">מתאריך ושעה</label>
+                <input type="datetime-local" id="bulk-leave-start" required>
+            </div>
+            <div class="form-group" style="flex:1; min-width:180px;">
+                <label for="bulk-leave-end">עד תאריך ושעה</label>
+                <input type="datetime-local" id="bulk-leave-end" required>
+            </div>
+        </div>
+        <div class="form-group" style="margin-top:0.5rem;">
+            <label for="bulk-leave-reason">סיבה (אופציונלי)</label>
+            <input type="text" id="bulk-leave-reason" placeholder="חופשה, חג, שבת..." style="width:100%;">
+        </div>
+        <div style="display:flex; gap:0.5rem; margin-top:0.75rem; flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="setBulkLeaveWeek()">שבוע</button>
+            <button class="btn btn-sm" onclick="setBulkLeaveTwoWeeks()">שבועיים</button>
+        </div>
+        <div style="display:flex; gap:0.5rem; margin-top:1rem; justify-content:flex-end;">
+            <button class="btn btn-sm" onclick="closeSendHomeModal()">ביטול</button>
+            <button class="btn btn-warning" onclick="bulkSendHome()">שלח הביתה</button>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
 <script>
+// ── Search / Filter ──
 function filterTable(query) {
     query = query.toLowerCase();
     // Desktop table
     document.querySelectorAll('#soldiers-table tbody tr').forEach(function(row) {
-        var name = row.cells[0].textContent.toLowerCase();
+        var name = row.cells[1].textContent.toLowerCase();
         row.style.display = name.includes(query) ? '' : 'none';
     });
     // Mobile cards
     document.querySelectorAll('.soldier-card').forEach(function(card) {
         var name = card.dataset.name.toLowerCase();
         card.style.display = name.includes(query) ? '' : 'none';
+    });
+}
+
+// ── Bulk Selection ──
+const selectedSoldiers = new Set();
+
+function toggleSoldierSelection(checkbox) {
+    const id = parseInt(checkbox.value);
+    const row = checkbox.closest('tr');
+    const card = checkbox.closest('.soldier-card');
+    if (checkbox.checked) {
+        selectedSoldiers.add(id);
+        if (row) row.classList.add('selected');
+        if (card) card.classList.add('selected');
+    } else {
+        selectedSoldiers.delete(id);
+        if (row) row.classList.remove('selected');
+        if (card) card.classList.remove('selected');
+    }
+    updateBulkToolbar();
+}
+
+function selectAllSoldiers(masterCheckbox) {
+    const checkboxes = document.querySelectorAll('#soldiers-table tbody .soldier-checkbox');
+    checkboxes.forEach(function(cb) {
+        // Only toggle visible rows
+        const row = cb.closest('tr');
+        if (row && row.style.display !== 'none') {
+            cb.checked = masterCheckbox.checked;
+            const id = parseInt(cb.value);
+            if (masterCheckbox.checked) {
+                selectedSoldiers.add(id);
+                row.classList.add('selected');
+            } else {
+                selectedSoldiers.delete(id);
+                row.classList.remove('selected');
+            }
+        }
+    });
+    updateBulkToolbar();
+}
+
+function deselectAllSoldiers() {
+    selectedSoldiers.clear();
+    document.querySelectorAll('.soldier-checkbox').forEach(function(cb) {
+        cb.checked = false;
+        var row = cb.closest('tr');
+        var card = cb.closest('.soldier-card');
+        if (row) row.classList.remove('selected');
+        if (card) card.classList.remove('selected');
+    });
+    var master = document.getElementById('select-all-soldiers');
+    if (master) master.checked = false;
+    updateBulkToolbar();
+}
+
+function updateBulkToolbar() {
+    var toolbar = document.getElementById('bulk-toolbar');
+    if (!toolbar) return;
+    var count = selectedSoldiers.size;
+    if (count > 0) {
+        toolbar.classList.add('visible');
+        document.getElementById('bulk-count').textContent = 'נבחרו ' + count + ' חיילים';
+    } else {
+        toolbar.classList.remove('visible');
+    }
+}
+
+// ── Date/Time Helpers ──
+function formatDate(d) {
+    return d.getFullYear() + '-' +
+        String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0');
+}
+
+function formatDateTime(d) {
+    return formatDate(d) + 'T' +
+        String(d.getHours()).padStart(2, '0') + ':' +
+        String(d.getMinutes()).padStart(2, '0');
+}
+
+// ── Send Home Modal ──
+function showBulkSendHomeModal() {
+    if (selectedSoldiers.size === 0) return;
+    document.getElementById('send-home-modal-count').textContent =
+        'שליחת ' + selectedSoldiers.size + ' חיילים הביתה';
+    // Default: now → +7 days
+    var now = new Date();
+    var end = new Date();
+    end.setDate(end.getDate() + 6);
+    end.setHours(23, 59, 0, 0);
+    document.getElementById('bulk-leave-start').value = formatDateTime(now);
+    document.getElementById('bulk-leave-end').value = formatDateTime(end);
+    document.getElementById('bulk-leave-reason').value = '';
+    document.getElementById('send-home-modal').style.display = 'flex';
+}
+
+function closeSendHomeModal() {
+    document.getElementById('send-home-modal').style.display = 'none';
+}
+
+function setBulkLeaveWeek() {
+    var now = new Date();
+    var end = new Date();
+    end.setDate(end.getDate() + 6);
+    end.setHours(23, 59, 0, 0);
+    document.getElementById('bulk-leave-start').value = formatDateTime(now);
+    document.getElementById('bulk-leave-end').value = formatDateTime(end);
+}
+
+function setBulkLeaveTwoWeeks() {
+    var now = new Date();
+    var end = new Date();
+    end.setDate(end.getDate() + 13);
+    end.setHours(23, 59, 0, 0);
+    document.getElementById('bulk-leave-start').value = formatDateTime(now);
+    document.getElementById('bulk-leave-end').value = formatDateTime(end);
+}
+
+function bulkSendHome() {
+    var startVal = document.getElementById('bulk-leave-start').value;
+    var endVal = document.getElementById('bulk-leave-end').value;
+    if (!startVal || !endVal) {
+        alert('יש לבחור תאריך התחלה וסיום');
+        return;
+    }
+    var reason = document.getElementById('bulk-leave-reason').value;
+    var ids = Array.from(selectedSoldiers);
+
+    fetch('/api/soldiers/bulk/send-home', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            soldier_ids: ids,
+            start_time: startVal,
+            end_time: endVal,
+            reason: reason
+        })
+    })
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+        if (data.error) {
+            alert(data.error);
+            return;
+        }
+        var msg = data.sent_home + ' חיילים נשלחו הביתה';
+        if (data.assignments_removed > 0) {
+            msg += ' · הוסרו ' + data.assignments_removed + ' שיבוצים';
+        }
+        alert(msg);
+        location.reload();
+    })
+    .catch(function(err) {
+        alert('שגיאה: ' + err.message);
+    });
+}
+
+// ── Return to Base ──
+function bulkReturnToBase() {
+    if (selectedSoldiers.size === 0) return;
+    if (!confirm('להחזיר ' + selectedSoldiers.size + ' חיילים לבסיס?')) return;
+
+    var ids = Array.from(selectedSoldiers);
+    fetch('/api/soldiers/bulk/return-home', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ soldier_ids: ids })
+    })
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+        if (data.error) {
+            alert(data.error);
+            return;
+        }
+        alert(data.returned + ' חיילים חזרו לבסיס');
+        location.reload();
+    })
+    .catch(function(err) {
+        alert('שגיאה: ' + err.message);
     });
 }
 </script>

@@ -6,7 +6,7 @@ from app.extensions import db
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
 from app.models.post import Post, PostRoleRequirement
-from app.models.soldier import Soldier
+from app.models.soldier import Soldier, SoldierHomeLeave
 from app.models.snapshot import WeekSnapshot
 from app.services.schedule_generator import generate_week_shifts
 from app.services.assignment_engine import assign_week
@@ -69,6 +69,39 @@ def weekly_view():
         pending_approval=True,
     ).first()
 
+    # Per-day soldier availability stats
+    all_soldiers = Soldier.query.filter_by(is_active=True).all()
+    all_soldier_ids = {s.id for s in all_soldiers}
+    total_active = len(all_soldiers)
+
+    # Single query: all home leaves overlapping this week
+    week_leaves = SoldierHomeLeave.query.filter(
+        SoldierHomeLeave.start_time < datetime.combine(week_end, time.min),
+        SoldierHomeLeave.end_time > datetime.combine(week_start, time.min),
+    ).all()
+
+    day_stats = []
+    for d in days:
+        # Point-in-time check at 14:00 — gives an accurate snapshot of who's
+        # actually at home vs. at base, avoiding double-counting soldiers who
+        # return or leave during the day.
+        check_time = datetime.combine(d, time(14, 0))
+
+        at_home_ids = {l.soldier_id for l in week_leaves
+                       if l.start_time <= check_time and l.end_time > check_time
+                       and l.soldier_id in all_soldier_ids}
+
+        at_home = len(at_home_ids)
+        at_base = total_active - at_home
+        available = sum(1 for s in all_soldiers
+                        if s.id not in at_home_ids and s.is_available)
+
+        day_stats.append({
+            'at_home': at_home,
+            'at_base': at_base,
+            'available': available,
+        })
+
     return render_template('schedule/weekly.html',
                            days=days,
                            day_names=day_names,
@@ -80,7 +113,8 @@ def weekly_view():
                            today=date.today(),
                            now=datetime.now(),
                            latest_snapshot=latest_snapshot,
-                           draft_snapshot=draft_snapshot)
+                           draft_snapshot=draft_snapshot,
+                           day_stats=day_stats)
 
 
 @schedule_bp.route('/generate', methods=['POST'])

@@ -8,6 +8,7 @@ ROLE_LABELS = {
     'commander': 'מפקד',
     'officer': 'קצין',
     'driver': 'נהג',
+    'sarsap': 'סרספ',
     'sambatz': 'סמבץ',
 }
 
@@ -22,12 +23,13 @@ REQUIREMENT_ROLE_LABELS = {
 REQUIREMENT_ROLE_MAP = {
     'driver': {'driver'},
     'commander_officer': {'commander', 'officer'},
-    'soldier': {'soldier', 'commander', 'officer', 'driver'},  # any role can fill generic slot (not sambatz)
+    'soldier': {'soldier', 'driver', 'sarsap'},  # מפקד/קצין/סמבץ excluded from soldier slot
 }
 
 # Roles excluded from specific posts (role → post name substring they CANNOT serve at)
 ROLE_POST_EXCLUSIONS = {
     'commander': 'ש״ג',  # מפקד לא יכול להיות בש״ג
+    'officer': 'ש״ג',    # קצין לא יכול להיות בש״ג
 }
 
 

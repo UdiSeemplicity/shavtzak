@@ -9,7 +9,7 @@ from datetime import datetime, date, time
 from app import create_app
 from app.extensions import db
 from app.models import (
-    Soldier, SoldierConstraint, Post, PostRoleRequirement,
+    Soldier, SoldierConstraint, SoldierHomeLeave, Post, PostRoleRequirement,
     Shift, ShiftTemplate, ShiftAssignment, WeekSnapshot
 )
 
@@ -60,6 +60,12 @@ def register_commands(app):
                 'reason': c.reason, 'is_recurring': c.is_recurring,
                 'day_of_week': c.day_of_week, 'created_at': dt(c.created_at),
             } for c in SoldierConstraint.query.all() if not mahlaka_id or c.soldier_id in soldier_ids],
+
+            'soldier_home_leaves': [{
+                'id': l.id, 'soldier_id': l.soldier_id,
+                'start_time': dt(l.start_time), 'end_time': dt(l.end_time),
+                'reason': l.reason, 'created_at': dt(l.created_at),
+            } for l in SoldierHomeLeave.query.all() if not mahlaka_id or l.soldier_id in soldier_ids],
 
             'posts': [{
                 'id': p.id, 'name': p.name, 'post_type': p.post_type,
@@ -130,6 +136,7 @@ def register_commands(app):
         ShiftTemplate.query.delete()
         PostRoleRequirement.query.delete()
         SoldierConstraint.query.delete()
+        SoldierHomeLeave.query.delete()
         Post.query.delete()
         Soldier.query.delete()
         db.session.commit()
@@ -171,6 +178,15 @@ def register_commands(app):
             ), {**row, 'start_time': parse_dt(row['start_time']), 'end_time': parse_dt(row['end_time']),
                 'created_at': parse_dt(row['created_at'])})
         click.echo(f"  soldier_constraints: {len(data.get('soldier_constraints', []))}")
+
+        # Import soldier_home_leaves
+        for row in data.get('soldier_home_leaves', []):
+            db.session.execute(db.text(
+                "INSERT INTO soldier_home_leaves (id, soldier_id, start_time, end_time, reason, created_at) "
+                "VALUES (:id, :soldier_id, :start_time, :end_time, :reason, :created_at)"
+            ), {**row, 'start_time': parse_dt(row['start_time']), 'end_time': parse_dt(row['end_time']),
+                'created_at': parse_dt(row['created_at'])})
+        click.echo(f"  soldier_home_leaves: {len(data.get('soldier_home_leaves', []))}")
 
         # Import shift_templates
         for row in data.get('shift_templates', []):

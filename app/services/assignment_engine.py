@@ -2,11 +2,34 @@ import random
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import List, Dict, Optional, NamedTuple, Set
+from sqlalchemy.exc import IntegrityError as SAIntegrityError
 from app.extensions import db
-from app.models.soldier import Soldier, SoldierConstraint
+from app.models.soldier import Soldier, SoldierConstraint, SoldierHomeLeave
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
 from app.models.post import REQUIREMENT_ROLE_MAP as DEFAULT_REQUIREMENT_ROLE_MAP, ROLE_POST_EXCLUSIONS
+
+
+def _safe_create_assignment(shift_id: int, soldier_id: int,
+                            assigned_by: str = 'auto') -> bool:
+    """Create a ShiftAssignment, silently skipping duplicates.
+
+    Uses a PostgreSQL SAVEPOINT so that a duplicate key violation only
+    rolls back this single insert — the outer transaction stays intact.
+    """
+    try:
+        with db.session.begin_nested():
+            asg = ShiftAssignment(
+                shift_id=shift_id,
+                soldier_id=soldier_id,
+                assigned_by=assigned_by,
+            )
+            db.session.add(asg)
+            db.session.flush()
+        return True
+    except SAIntegrityError:
+        return False
+
 
 # Default values (kept as module-level constants for backward compatibility)
 MINIMUM_REST_HOURS = 8
@@ -159,8 +182,7 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
     actual_start = date_from or week_start
     actual_end = (date_to + timedelta(days=1)) if date_to else week_end
 
-    # Load unassigned, unlocked shifts — EXCLUDE standby (handled separately)
-    # Skip shifts that have already ended (in the past)
+    # Load unassigned, unlocked, future shifts — EXCLUDE standby (handled separately)
     query = Shift.query.filter(
         Shift.date >= actual_start,
         Shift.date < actual_end,
@@ -213,7 +235,10 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
         x[0].start_time,                  # chronological — interleave patrol & guard
     ))
 
-    soldiers = Soldier.query.filter_by(is_active=True, is_available=True, is_at_home=False).all()
+    # Note: we do NOT filter is_at_home here. Home leave intervals (added below)
+    # handle per-shift blocking — a soldier returning mid-week can be assigned
+    # to shifts after their leave ends.
+    soldiers = Soldier.query.filter_by(is_active=True, is_available=True).all()
 
     # Build history (exclude standby from workload counting)
     history = _build_history(soldiers, week_start, sc)
@@ -224,10 +249,17 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
     ).all()
     blocked = _build_blocked_intervals(constraints, week_start, week_end)
 
+    # Add home leave intervals (future leaves block assignment even if is_at_home is False now)
+    _add_home_leave_intervals(blocked, [s.id for s in soldiers], week_start, week_end)
+
     # Track assignments made during this run
     assigned_intervals: Dict[int, List[tuple]] = {s.id: [] for s in soldiers}
     # Track patrol dates per soldier for same-day penalty
     patrol_dates: Dict[int, List[date]] = {s.id: [] for s in soldiers}
+
+    # --- Track assigned (shift_id, soldier_id) pairs to prevent duplicates ---
+    # Needed because inside no_autoflush, DB queries can't see pending session objects
+    assigned_pairs: set = set()
 
     # Pre-load existing assignments for overlap checking
     existing_assignments = ShiftAssignment.query.join(Shift).filter(
@@ -236,6 +268,7 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
         ShiftAssignment.status == 'assigned',
     ).all()
     for ea in existing_assignments:
+        assigned_pairs.add((ea.shift_id, ea.soldier_id))
         if ea.soldier_id in assigned_intervals:
             assigned_intervals[ea.soldier_id].append(
                 (ea.shift.start_time, ea.shift.end_time)
@@ -261,12 +294,15 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                     patrol_dates=patrol_dates,
                 )
                 if best:
-                    assignment = ShiftAssignment(
-                        shift_id=shift.id,
-                        soldier_id=best.id,
-                        assigned_by='auto',
-                    )
-                    db.session.add(assignment)
+                    # Guard against duplicate (in-memory fast check +
+                    # savepoint-based insert for bulletproof protection)
+                    if (shift.id, best.id) in assigned_pairs:
+                        continue
+
+                    if not _safe_create_assignment(shift.id, best.id):
+                        continue  # duplicate in DB — skip
+
+                    assigned_pairs.add((shift.id, best.id))
                     assigned_intervals[best.id].append((shift.start_time, shift.end_time))
 
                     # If this is a patrol shift, track the date and block standby time too
@@ -303,12 +339,20 @@ def assign_week(week_start: date, date_from: date = None, date_to: date = None,
                 else:
                     unassigned_shifts.append(shift.id)
 
-    # Flush so patrol assignments are visible to standby mirroring query
-    db.session.flush()
-
     # Mirror patrol assignments to standby shifts
     standby_count = _assign_standby_shifts(actual_start, actual_end, post_ids)
     assigned_count += standby_count
+
+    # Second pass: ensure every shift has at least 1 soldier
+    coverage_count = _ensure_minimum_coverage(
+        week_start, week_end, soldiers, blocked, post_ids
+    )
+    assigned_count += coverage_count
+
+    # Re-mirror standby after coverage pass may have changed patrol assignments
+    if coverage_count > 0:
+        db.session.flush()
+        _assign_standby_shifts(actual_start, actual_end, post_ids)
 
     db.session.commit()
     return AssignmentResult(assigned_count, len(unassigned_shifts), unassigned_shifts)
@@ -409,19 +453,8 @@ def _assign_standby_shifts(date_start: date, date_end: date, post_ids: List[int]
             db.session.flush()
 
             for sa in source_assignments:
-                # Skip if already assigned (avoid duplicate key on manual assignments)
-                already = ShiftAssignment.query.filter_by(
-                    shift_id=standby.id, soldier_id=sa.soldier_id, status='assigned'
-                ).first()
-                if already:
-                    continue
-                assignment = ShiftAssignment(
-                    shift_id=standby.id,
-                    soldier_id=sa.soldier_id,
-                    assigned_by='auto',
-                )
-                db.session.add(assignment)
-                count += 1
+                if _safe_create_assignment(standby.id, sa.soldier_id):
+                    count += 1
 
     return count
 
@@ -528,13 +561,223 @@ def _build_blocked_intervals(
     return blocked
 
 
+def _add_home_leave_intervals(
+    blocked: Dict[int, List[tuple]],
+    soldier_ids: List[int],
+    week_start: date,
+    week_end: date,
+) -> None:
+    """Add home leave intervals to the blocked dict.
+
+    Checks SoldierHomeLeave records that overlap with the scheduling window,
+    including future leaves for soldiers currently at base.
+
+    Home leave intervals are tagged with 'home_leave' so that _is_blocked
+    applies start-time-only logic: a soldier is blocked only if the shift
+    STARTS during their leave. If the shift starts before the leave begins,
+    the soldier is still available — they won't go home until replaced.
+    """
+    leaves = SoldierHomeLeave.query.filter(
+        SoldierHomeLeave.soldier_id.in_(soldier_ids),
+        SoldierHomeLeave.start_time < datetime.combine(week_end, datetime.min.time()),
+        SoldierHomeLeave.end_time > datetime.combine(week_start, datetime.min.time()),
+    ).all()
+
+    for leave in leaves:
+        if leave.soldier_id not in blocked:
+            blocked[leave.soldier_id] = []
+        blocked[leave.soldier_id].append((leave.start_time, leave.end_time, 'home_leave'))
+
+
+def _ensure_minimum_coverage(
+    week_start: date,
+    week_end: date,
+    soldiers: List[Soldier],
+    blocked: Dict[int, List[tuple]],
+    post_ids: List[int] = None,
+) -> int:
+    """Second pass: ensure every shift has at least 1 soldier assigned.
+
+    After the greedy first pass, some shifts may be empty because:
+    - All free soldiers were consumed by earlier overlapping shifts
+    - Timing/rest constraints prevented assignment
+
+    Strategy:
+    1. Find shifts with 0 assignments
+    2. Try to assign any free soldier (ignore rest — coverage > rest)
+    3. If no free soldier, steal from an overlapping shift that has excess
+       (more assigned than required, or at least more than 1)
+
+    Returns number of additional assignments made.
+    """
+    from app.models.post import ROLE_POST_EXCLUSIONS
+
+    # Load all unfilled shifts (including partially filled)
+    empty_shifts = []
+    all_shifts = Shift.query.filter(
+        Shift.date >= week_start,
+        Shift.date < week_end,
+        Shift.is_locked == False,
+        Shift.shift_type != 'standby',
+    )
+    if post_ids:
+        all_shifts = all_shifts.filter(Shift.post_id.in_(post_ids))
+    all_shifts = all_shifts.order_by(Shift.start_time).all()
+
+    for shift in all_shifts:
+        asg_count = ShiftAssignment.query.filter_by(
+            shift_id=shift.id, status='assigned'
+        ).count()
+        if asg_count == 0:
+            empty_shifts.append(shift)
+
+    if not empty_shifts:
+        return 0
+
+    soldier_ids = {s.id for s in soldiers}
+    added = 0
+
+    for shift in empty_shifts:
+        post_name = shift.post.name if shift.post else ''
+
+        # Strategy 1: Find any free soldier (not blocked, not overlapping)
+        # Ignore rest constraints — having someone there matters more
+        best = None
+        best_workload = float('inf')
+
+        for soldier in soldiers:
+            # Hard blocks only
+            if soldier.restricted_to_post_id is not None:
+                if shift.post_id != soldier.restricted_to_post_id:
+                    continue
+            if soldier.role in ROLE_POST_EXCLUSIONS:
+                if ROLE_POST_EXCLUSIONS[soldier.role] in post_name:
+                    continue
+            if _is_blocked(soldier.id, shift, blocked):
+                continue
+
+            # Check overlap with EXISTING assignments
+            has_overlap = ShiftAssignment.query.join(Shift).filter(
+                ShiftAssignment.soldier_id == soldier.id,
+                ShiftAssignment.status == 'assigned',
+                Shift.start_time < shift.end_time,
+                Shift.end_time > shift.start_time,
+            ).first() is not None
+
+            if has_overlap:
+                continue
+
+            # Pick the soldier with lowest workload (fairness)
+            workload = ShiftAssignment.query.join(Shift).filter(
+                ShiftAssignment.soldier_id == soldier.id,
+                ShiftAssignment.status == 'assigned',
+                Shift.date >= week_start,
+                Shift.date < week_end,
+                Shift.shift_type != 'standby',
+            ).count()
+
+            if workload < best_workload:
+                best_workload = workload
+                best = soldier
+
+        if best:
+            if _safe_create_assignment(shift.id, best.id):
+                added += 1
+            continue
+
+        # Strategy 2: Steal from an overlapping shift with excess soldiers
+        # Find overlapping shifts that have more soldiers than their minimum (1)
+        overlapping_shifts = Shift.query.filter(
+            Shift.date >= week_start,
+            Shift.date < week_end,
+            Shift.start_time < shift.end_time,
+            Shift.end_time > shift.start_time,
+            Shift.id != shift.id,
+            Shift.shift_type != 'standby',
+        ).all()
+
+        best_steal = None
+        best_donor_excess = float('-inf')
+
+        for donor_shift in overlapping_shifts:
+            donor_assignments = ShiftAssignment.query.filter_by(
+                shift_id=donor_shift.id, status='assigned'
+            ).all()
+            donor_count = len(donor_assignments)
+            donor_needed = donor_shift.post.total_soldiers_required
+
+            # Only steal if donor has more than 1 (keep at least 1 in donor)
+            if donor_count <= 1:
+                continue
+
+            excess = donor_count - max(donor_needed, 1)
+
+            for da in donor_assignments:
+                soldier = da.soldier
+                if soldier.id not in soldier_ids:
+                    continue
+                # Check the soldier can serve at the target shift
+                if soldier.restricted_to_post_id is not None:
+                    if shift.post_id != soldier.restricted_to_post_id:
+                        continue
+                if soldier.role in ROLE_POST_EXCLUSIONS:
+                    if ROLE_POST_EXCLUSIONS[soldier.role] in post_name:
+                        continue
+                if _is_blocked(soldier.id, shift, blocked):
+                    continue
+
+                # Prefer stealing from shifts with the most excess
+                if excess > best_donor_excess or (excess == best_donor_excess and best_steal is None):
+                    best_donor_excess = excess
+                    best_steal = (da, soldier, donor_shift)
+
+        if best_steal:
+            da, soldier, donor_shift = best_steal
+            # Remove from donor
+            db.session.delete(da)
+            # Also remove from linked standby if patrol
+            if donor_shift.shift_type == 'patrol':
+                standby_shifts = Shift.query.filter(
+                    Shift.source_shift_id == donor_shift.id,
+                    Shift.shift_type == 'standby',
+                ).all()
+                for sb in standby_shifts:
+                    sb_asg = ShiftAssignment.query.filter_by(
+                        shift_id=sb.id, soldier_id=soldier.id, status='assigned'
+                    ).first()
+                    if sb_asg:
+                        db.session.delete(sb_asg)
+            # Assign to empty shift
+            db.session.flush()  # flush deletes first
+            if _safe_create_assignment(shift.id, soldier.id):
+                added += 1
+
+    return added
+
+
 def _is_blocked(soldier_id: int, shift: Shift, blocked: Dict[int, List[tuple]]) -> bool:
-    """Check if soldier is blocked during the shift time."""
+    """Check if soldier is blocked during the shift time.
+
+    Two blocking modes based on interval type:
+    - Constraints (2-tuple): overlap check — any overlap blocks the soldier.
+    - Home leave (3-tuple tagged 'home_leave'): start-time check — soldier is
+      blocked only if the shift STARTS during the leave. If the shift starts
+      before the leave begins, the soldier is still available (they won't go
+      home until their replacement arrives and the shift ends).
+    """
     if soldier_id not in blocked:
         return False
-    for start, end in blocked[soldier_id]:
-        if shift.start_time < end and shift.end_time > start:
-            return True
+    for interval in blocked[soldier_id]:
+        if len(interval) == 3 and interval[2] == 'home_leave':
+            # Home leave: block only if shift starts during the leave
+            start, end, _ = interval
+            if start <= shift.start_time < end:
+                return True
+        else:
+            # Constraint: standard overlap check
+            start, end = interval[0], interval[1]
+            if shift.start_time < end and shift.end_time > start:
+                return True
     return False
 
 

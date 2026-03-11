@@ -7,6 +7,7 @@ DEFAULT_ROLES = [
     {'key': 'commander', 'label': 'מפקד', 'requirement_slot': 'commander_officer'},
     {'key': 'officer', 'label': 'קצין', 'requirement_slot': 'commander_officer'},
     {'key': 'driver', 'label': 'נהג', 'requirement_slot': 'driver'},
+    {'key': 'sarsap', 'label': 'סרספ', 'requirement_slot': 'soldier'},
     {'key': 'sambatz', 'label': 'סמבץ', 'requirement_slot': 'soldier'},
 ]
 
@@ -62,8 +63,9 @@ def get_role_map(mahlaka_id):
     for r in roles:
         if r.requirement_slot in role_map:
             role_map[r.requirement_slot].add(r.key)
-        # All roles (except sambatz) can fill the generic 'soldier' slot
-        if r.requirement_slot != 'soldier' or r.key != 'sambatz':
+        # Only soldier-slot roles and drivers can fill the generic 'soldier' slot.
+        # commander_officer roles (מפקד/קצין) and sambatz are excluded.
+        if r.requirement_slot in ('soldier', 'driver') and r.key != 'sambatz':
             role_map['soldier'].add(r.key)
     return role_map
 

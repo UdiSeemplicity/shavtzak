@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from app.extensions import db
 from app.models.shift import Shift, ShiftTemplate
 from app.models.assignment import ShiftAssignment
-from app.models.soldier import Soldier, SoldierConstraint
+from app.models.soldier import Soldier, SoldierConstraint, SoldierHomeLeave
 from app.models.post import Post, PostRoleRequirement
 
 
@@ -197,6 +197,12 @@ class DbSnapshot(db.Model):
                 'day_of_week': c.day_of_week, 'created_at': _dt(c.created_at),
             } for c in SoldierConstraint.query.all()],
 
+            'soldier_home_leaves': [{
+                'id': l.id, 'soldier_id': l.soldier_id,
+                'start_time': _dt(l.start_time), 'end_time': _dt(l.end_time),
+                'reason': l.reason, 'created_at': _dt(l.created_at),
+            } for l in SoldierHomeLeave.query.all()],
+
             'posts': [{
                 'id': p.id, 'name': p.name, 'post_type': p.post_type,
                 'description': p.description, 'soldiers_required': p.soldiers_required,
@@ -272,6 +278,7 @@ class DbSnapshot(db.Model):
         ShiftTemplate.query.delete()
         PostRoleRequirement.query.delete()
         SoldierConstraint.query.delete()
+        SoldierHomeLeave.query.delete()
         # Clear soldier FK to posts before deleting either table
         db.session.execute(db.text("UPDATE soldiers SET restricted_to_post_id = NULL"))
         Soldier.query.delete()
@@ -321,6 +328,16 @@ class DbSnapshot(db.Model):
                 "end_time, reason, is_recurring, day_of_week, created_at) "
                 "VALUES (:id, :soldier_id, :constraint_type, :start_time, :end_time, "
                 ":reason, :is_recurring, :day_of_week, :created_at)"
+            ), {**row, 'start_time': parse_dt(row['start_time']),
+                'end_time': parse_dt(row['end_time']),
+                'created_at': parse_dt(row['created_at'])})
+
+        # Restore soldier_home_leaves
+        for row in data.get('soldier_home_leaves', []):
+            db.session.execute(db.text(
+                "INSERT INTO soldier_home_leaves (id, soldier_id, start_time, end_time, "
+                "reason, created_at) "
+                "VALUES (:id, :soldier_id, :start_time, :end_time, :reason, :created_at)"
             ), {**row, 'start_time': parse_dt(row['start_time']),
                 'end_time': parse_dt(row['end_time']),
                 'created_at': parse_dt(row['created_at'])})

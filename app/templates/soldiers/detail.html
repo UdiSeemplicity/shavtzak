@@ -56,6 +56,94 @@
     {% endif %}
 </div>
 
+{# ── Home Leave Section ── #}
+<h2>יציאה הביתה</h2>
+
+{% if active_leaves %}
+<div class="constraint-cards" style="margin-bottom: 1rem;">
+    {% for leave in active_leaves %}
+    <div class="constraint-card {% if leave.start_time <= now and leave.end_time >= now %}constraint-active{% elif leave.start_time > now %}constraint-future{% endif %}">
+        <div class="constraint-header">
+            <span class="constraint-type-badge badge-block">בבית</span>
+            {% if leave.start_time <= now and leave.end_time >= now %}
+            <span class="constraint-now-badge">פעיל עכשיו</span>
+            {% endif %}
+        </div>
+        <div class="constraint-dates">
+            {{ leave.start_time.strftime('%d/%m/%Y %H:%M') }} - {{ leave.end_time.strftime('%d/%m/%Y %H:%M') }}
+            ({{ (leave.end_time.date() - leave.start_time.date()).days + 1 }} ימים)
+        </div>
+        {% if leave.reason %}
+        <div class="constraint-reason">{{ leave.reason }}</div>
+        {% endif %}
+        <div style="display: flex; gap: 0.5rem; margin-top: 0.5rem;">
+            <form method="POST" action="{{ url_for('soldiers.delete_home_leave', soldier_id=soldier.id, leave_id=leave.id) }}" class="constraint-delete">
+                <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm('להחזיר את החייל לבסיס?')">החזר לבסיס</button>
+            </form>
+            <details style="flex: 1;">
+                <summary class="btn btn-sm">שנה תאריך חזרה</summary>
+                <form method="POST" action="{{ url_for('soldiers.edit_home_leave', soldier_id=soldier.id, leave_id=leave.id) }}" style="display: flex; gap: 0.5rem; align-items: center; margin-top: 0.5rem;">
+                    <input type="datetime-local" name="end_time" value="{{ leave.end_time.strftime('%Y-%m-%dT%H:%M') }}" required>
+                    <button type="submit" class="btn btn-sm btn-primary">עדכן</button>
+                </form>
+            </details>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<div class="quick-block-card">
+    <p class="quick-block-desc">שלח את החייל הביתה לתקופה מוגדרת - לא ישובץ בתקופה זו</p>
+    <form method="POST" action="{{ url_for('soldiers.add_home_leave', soldier_id=soldier.id) }}" class="quick-block-form">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="leave_start">מתאריך ושעה</label>
+                <input type="datetime-local" id="leave_start" name="start_time" required>
+            </div>
+            <div class="form-group">
+                <label for="leave_end">עד תאריך ושעה</label>
+                <input type="datetime-local" id="leave_end" name="end_time" required>
+            </div>
+            <div class="form-group">
+                <label for="leave_reason">סיבה (אופציונלי)</label>
+                <input type="text" id="leave_reason" name="reason" placeholder="חופשה, חג, שבת...">
+            </div>
+        </div>
+        <div class="quick-block-actions">
+            <button type="submit" class="btn btn-warning">שלח הביתה</button>
+            <button type="button" class="btn btn-sm" onclick="setLeaveWeek()">שבוע</button>
+            <button type="button" class="btn btn-sm" onclick="setLeaveTwoWeeks()">שבועיים</button>
+        </div>
+    </form>
+</div>
+
+{% if past_leaves %}
+<details class="past-constraints-section">
+    <summary class="past-constraints-toggle">יציאות הביתה שעברו ({{ past_leaves|length }})</summary>
+    <table class="data-table" style="margin-top: 0.5rem;">
+        <thead>
+            <tr>
+                <th>מתאריך ושעה</th>
+                <th>עד תאריך ושעה</th>
+                <th>ימים</th>
+                <th>סיבה</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for leave in past_leaves %}
+            <tr style="opacity: 0.6;">
+                <td>{{ leave.start_time.strftime('%d/%m/%Y %H:%M') }}</td>
+                <td>{{ leave.end_time.strftime('%d/%m/%Y %H:%M') }}</td>
+                <td>{{ (leave.end_time.date() - leave.start_time.date()).days + 1 }}</td>
+                <td>{{ leave.reason or '-' }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</details>
+{% endif %}
+
 {# ── Quick Block Section ── #}
 <h2>חסימה לתאריך עתידי</h2>
 <div class="quick-block-card">
@@ -312,6 +400,31 @@ blockEnd.addEventListener('change', function() {
         this.value = dateStr + 'T23:59';
     }
 });
+
+// Home leave helpers
+function formatDateTime(d) {
+    return formatDate(d) + 'T' +
+        String(d.getHours()).padStart(2, '0') + ':' +
+        String(d.getMinutes()).padStart(2, '0');
+}
+
+function setLeaveWeek() {
+    const now = new Date();
+    const end = new Date();
+    end.setDate(end.getDate() + 6);
+    end.setHours(23, 59, 0, 0);
+    document.getElementById('leave_start').value = formatDateTime(now);
+    document.getElementById('leave_end').value = formatDateTime(end);
+}
+
+function setLeaveTwoWeeks() {
+    const now = new Date();
+    const end = new Date();
+    end.setDate(end.getDate() + 13);
+    end.setHours(23, 59, 0, 0);
+    document.getElementById('leave_start').value = formatDateTime(now);
+    document.getElementById('leave_end').value = formatDateTime(end);
+}
 
 // Quick block helpers
 function setBlockToday() {

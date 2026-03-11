@@ -87,6 +87,11 @@
     {% for i in range(7) %}
     <div class="day-panel" id="day-panel-{{ i }}"
          {% if days[i] != today %}style="display:none"{% endif %}>
+        <div class="day-soldier-stats mobile-day-stats">
+            <span class="day-stat at-home" title="בבית">🏠 {{ day_stats[i].at_home }}</span>
+            <span class="day-stat at-base" title="בבסיס">🏛️ {{ day_stats[i].at_base }}</span>
+            <span class="day-stat available" title="זמינים לשיבוץ">✅ {{ day_stats[i].available }}</span>
+        </div>
         {% for post in posts %}
         {% set day_shifts = schedule_grid[post.id][days[i]] %}
         <div class="mobile-post-card {{ 'guard-card' if post.post_type == 'guard' else 'patrol-card' }}">
@@ -131,6 +136,11 @@
             <th class="day-header {{ 'today' if days[i] == today else '' }}">
                 <div class="day-name">{{ day_names[i] }}</div>
                 <div class="day-date">{{ days[i].strftime('%d/%m') }}</div>
+                <div class="day-soldier-stats">
+                    <span class="day-stat at-home" title="בבית">🏠 {{ day_stats[i].at_home }}</span>
+                    <span class="day-stat at-base" title="בבסיס">🏛️ {{ day_stats[i].at_base }}</span>
+                    <span class="day-stat available" title="זמינים לשיבוץ">✅ {{ day_stats[i].available }}</span>
+                </div>
             </th>
             {% endfor %}
         </tr>

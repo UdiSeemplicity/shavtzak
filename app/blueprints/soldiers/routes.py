@@ -2,7 +2,7 @@ from flask import render_template, request, redirect, url_for, flash, abort
 from flask_login import login_required, current_user
 from app.blueprints.soldiers import soldiers_bp
 from app.extensions import db
-from app.models.soldier import Soldier, SoldierConstraint
+from app.models.soldier import Soldier, SoldierConstraint, SoldierHomeLeave, refresh_is_at_home, batch_refresh_at_home
 from app.models.assignment import ShiftAssignment
 from app.models.shift import Shift
 from app.models.post import Post
@@ -21,8 +21,12 @@ def require_admin():
 
 @soldiers_bp.route('/')
 def list_soldiers():
+    # Batch refresh is_at_home based on home leave dates
+    batch_refresh_at_home()
+
     soldiers = Soldier.query.filter_by(is_active=True).order_by(Soldier.last_name).all()
     now = datetime.now()
+    today = date.today()
     # Build set of soldier IDs that have active or future blocks
     blocked_ids = set()
     for s in soldiers:
@@ -30,9 +34,18 @@ def list_soldiers():
             if c.constraint_type == 'unavailable' and (c.end_time > now or c.is_recurring):
                 blocked_ids.add(s.id)
                 break
+    # Build leave end dates for display
+    leave_end_dates = {}
+    active_leaves = SoldierHomeLeave.query.filter(
+        SoldierHomeLeave.start_time <= now,
+        SoldierHomeLeave.end_time >= now,
+    ).all()
+    for leave in active_leaves:
+        leave_end_dates[leave.soldier_id] = leave.end_time
+
     role_labels = get_role_labels(current_user.mahlaka_id)
     return render_template('soldiers/list.html', soldiers=soldiers, blocked_ids=blocked_ids,
-                           role_labels=role_labels, now=now)
+                           role_labels=role_labels, now=now, leave_end_dates=leave_end_dates)
 
 
 @soldiers_bp.route('/new', methods=['GET', 'POST'])
@@ -62,6 +75,12 @@ def new_soldier():
 def detail(soldier_id):
     soldier = Soldier.query.get_or_404(soldier_id)
     now = datetime.now()
+    today = date.today()
+
+    # Refresh is_at_home for this soldier
+    refresh_is_at_home(soldier)
+    db.session.commit()
+
     # Split constraints into future/active and past
     active_constraints = []
     past_constraints = []
@@ -73,11 +92,24 @@ def detail(soldier_id):
     # Sort: active by start_time ascending, past by end_time descending
     active_constraints.sort(key=lambda c: c.start_time)
     past_constraints.sort(key=lambda c: c.end_time, reverse=True)
+
+    # Home leaves: active/future and past
+    active_leaves = SoldierHomeLeave.query.filter(
+        SoldierHomeLeave.soldier_id == soldier.id,
+        SoldierHomeLeave.end_time >= now,
+    ).order_by(SoldierHomeLeave.start_time).all()
+    past_leaves = SoldierHomeLeave.query.filter(
+        SoldierHomeLeave.soldier_id == soldier.id,
+        SoldierHomeLeave.end_time < now,
+    ).order_by(SoldierHomeLeave.end_time.desc()).all()
+
     role_labels = get_role_labels(current_user.mahlaka_id)
     return render_template('soldiers/detail.html', soldier=soldier,
-                           now=now,
+                           now=now, today=today,
                            active_constraints=active_constraints,
                            past_constraints=past_constraints,
+                           active_leaves=active_leaves,
+                           past_leaves=past_leaves,
                            role_labels=role_labels)
 
 
@@ -233,4 +265,98 @@ def delete_constraint(soldier_id, constraint_id):
     db.session.delete(constraint)
     db.session.commit()
     flash('האילוץ הוסר', 'success')
+    return redirect(url_for('soldiers.detail', soldier_id=soldier_id))
+
+
+# ── Home Leave Management ─────────────────────────────────────
+
+@soldiers_bp.route('/<int:soldier_id>/home-leave', methods=['POST'])
+def add_home_leave(soldier_id):
+    """Create a home leave period for a soldier."""
+    soldier = Soldier.query.get_or_404(soldier_id)
+    start_str = request.form.get('start_time')
+    end_str = request.form.get('end_time')
+    reason = request.form.get('reason', '')
+
+    if not start_str or not end_str:
+        flash('יש לבחור תאריך ושעת התחלה וסיום', 'error')
+        return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
+
+    start_time = datetime.fromisoformat(start_str)
+    end_time = datetime.fromisoformat(end_str)
+
+    if end_time <= start_time:
+        flash('זמן סיום חייב להיות אחרי זמן התחלה', 'error')
+        return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
+
+    leave = SoldierHomeLeave(
+        soldier_id=soldier.id,
+        start_time=start_time,
+        end_time=end_time,
+        reason=reason,
+    )
+    db.session.add(leave)
+
+    # Update is_at_home flag
+    refresh_is_at_home(soldier)
+    db.session.commit()
+
+    # Auto-remove conflicting shift assignments
+    removed = remove_conflicting_assignments(
+        soldier.id, start_time, end_time,
+        mahlaka_id=current_user.mahlaka_id,
+    )
+
+    days = (end_time.date() - start_time.date()).days + 1
+    msg = f'החייל נשלח הביתה ל-{days} ימים ({start_time.strftime("%d/%m %H:%M")} - {end_time.strftime("%d/%m %H:%M")})'
+    if removed:
+        msg += f' · הוסר מ-{removed} משמרות'
+    flash(msg, 'success')
+    return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
+
+
+@soldiers_bp.route('/<int:soldier_id>/home-leave/<int:leave_id>/delete', methods=['POST'])
+def delete_home_leave(soldier_id, leave_id):
+    """Delete a home leave and return soldier to base."""
+    leave = SoldierHomeLeave.query.get_or_404(leave_id)
+    soldier = Soldier.query.get_or_404(soldier_id)
+    db.session.delete(leave)
+
+    # Update is_at_home flag
+    refresh_is_at_home(soldier)
+    db.session.commit()
+
+    flash('החייל חזר לבסיס', 'success')
+    return redirect(url_for('soldiers.detail', soldier_id=soldier_id))
+
+
+@soldiers_bp.route('/<int:soldier_id>/home-leave/<int:leave_id>/edit', methods=['POST'])
+def edit_home_leave(soldier_id, leave_id):
+    """Update home leave end time."""
+    leave = SoldierHomeLeave.query.get_or_404(leave_id)
+    soldier = Soldier.query.get_or_404(soldier_id)
+
+    end_str = request.form.get('end_time')
+    reason = request.form.get('reason')
+
+    if end_str:
+        new_end = datetime.fromisoformat(end_str)
+        old_end = leave.end_time
+        leave.end_time = new_end
+
+        # If extended, auto-remove newly conflicting assignments
+        if new_end > old_end:
+            remove_conflicting_assignments(
+                soldier.id, old_end, new_end,
+                mahlaka_id=current_user.mahlaka_id,
+            )
+
+    if reason is not None:
+        leave.reason = reason
+
+    # Update is_at_home flag
+    refresh_is_at_home(soldier)
+    db.session.commit()
+
+    flash('היציאה הביתה עודכנה', 'success')
     return redirect(url_for('soldiers.detail', soldier_id=soldier_id))

@@ -11,18 +11,40 @@ Rule 2: Minimum rest between shifts.
   - 8 hours rest required between shifts
   - Standby (כוננות) counts as rest — rest measured from patrol end, not standby end
   - If no soldier has 8h rest, fallback to 6h minimum
+
+Rule 3: Post exclusions by role.
+  - מפקד/קצין cannot guard at ש״ג
+
+Rule 4: Short-window fairness.
+  - Among eligible candidates, pick the soldier with the fewest shifts
+    in the recent window (current day + previous day).
+  - Avoids the "vacation penalty" — soldiers returning from time off
+    won't get hammered because we don't look at long-term totals.
+  - Standby doesn't count toward the shift tally.
+
+Rule 5: Soldier constraints (unavailability).
+  - Soldiers with 'unavailable' constraints are blocked during those times.
+  - Supports both one-time and recurring (weekly) constraints.
+
+Rule 6: Driver reservation.
+  - Drivers can fill soldier slots (guard + patrol soldier position), but only
+    if there are enough drivers left for remaining driver-specific slots.
+  - Prevents all drivers being consumed in soldier slots, leaving none for patrol.
 """
 
 from datetime import date, time, timedelta, datetime
 from typing import List, Dict, Optional
 
 from app.extensions import db
-from app.models.soldier import Soldier
+from app.models.soldier import Soldier, SoldierConstraint
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
+from app.models.post import ROLE_POST_EXCLUSIONS
 from app.services.assignment_engine import (
     AssignmentResult, compute_role_slots, _assign_standby_shifts,
-    _get_standby_for_patrol, DEFAULT_REQUIREMENT_ROLE_MAP,
+    _get_standby_for_patrol, _build_blocked_intervals, _is_blocked,
+    _add_home_leave_intervals, _ensure_minimum_coverage,
+    _safe_create_assignment, DEFAULT_REQUIREMENT_ROLE_MAP,
 )
 
 MINIMUM_REST_HOURS = 8
@@ -111,7 +133,19 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
     shifts_needing_assignment.sort(key=lambda x: (x[0].date, x[0].start_time))
 
     # --- Load available soldiers ---
-    soldiers = Soldier.query.filter_by(is_active=True, is_available=True, is_at_home=False).all()
+    # Note: we do NOT filter is_at_home here. Home leave intervals (added below)
+    # handle per-shift blocking — a soldier returning mid-week can be assigned
+    # to shifts after their leave ends.
+    soldiers = Soldier.query.filter_by(is_active=True, is_available=True).all()
+
+    # --- Rule 5: Build blocked intervals from soldier constraints ---
+    constraints = SoldierConstraint.query.filter(
+        SoldierConstraint.soldier_id.in_([s.id for s in soldiers]),
+    ).all()
+    blocked = _build_blocked_intervals(constraints, week_start, week_end)
+
+    # Add home leave intervals (future leaves block assignment even if is_at_home is False now)
+    _add_home_leave_intervals(blocked, [s.id for s in soldiers], week_start, week_end)
 
     # --- Track intervals for overlap detection ---
     assigned_intervals: Dict[int, List[tuple]] = {s.id: [] for s in soldiers}
@@ -121,6 +155,15 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
     # For guard: we store guard end_time
     last_shift_end: Dict[int, Optional[datetime]] = {s.id: None for s in soldiers}
 
+    # --- Rule 4: Track recent shift counts per soldier ---
+    # List of (shift_date) per soldier — we count shifts within a rolling 2-day window
+    # (the shift's day + the day before) at assignment time. Standby excluded.
+    recent_shift_dates: Dict[int, List[date]] = {s.id: [] for s in soldiers}
+
+    # --- Track assigned (shift_id, soldier_id) pairs to prevent duplicates ---
+    # Needed because inside no_autoflush, DB queries can't see pending session objects
+    assigned_pairs: set = set()
+
     # Pre-load existing assignments
     existing_assignments = ShiftAssignment.query.join(Shift).filter(
         Shift.date >= week_start,
@@ -128,6 +171,7 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
         ShiftAssignment.status == 'assigned',
     ).all()
     for ea in existing_assignments:
+        assigned_pairs.add((ea.shift_id, ea.soldier_id))
         if ea.soldier_id in assigned_intervals:
             assigned_intervals[ea.soldier_id].append(
                 (ea.shift.start_time, ea.shift.end_time)
@@ -138,6 +182,19 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
             current = last_shift_end[ea.soldier_id]
             if current is None or shift_end > current:
                 last_shift_end[ea.soldier_id] = shift_end
+            # Track recent dates (non-standby only)
+            if ea.shift.shift_type != 'standby' and ea.soldier_id in recent_shift_dates:
+                recent_shift_dates[ea.soldier_id].append(ea.shift.date)
+
+    # --- Rule 6: Count remaining driver slots and available drivers ---
+    driver_roles = role_map.get('driver', set())
+    total_driver_slots = 0
+    for s, role_slots in shifts_needing_assignment:
+        for rk, cnt in role_slots:
+            if rk == 'driver':
+                total_driver_slots += cnt
+    filled_driver_slots = 0
+    num_drivers = sum(1 for s in soldiers if s.role in driver_roles)
 
     # --- Assignment loop ---
     assigned_count = 0
@@ -155,9 +212,29 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                 rested_candidates = []    # 8h+ rest
                 fallback_candidates = []  # 6h+ rest
 
+                post_name = shift.post.name if shift.post else ''
+
                 for soldier in soldiers:
                     # Role filter
                     if acceptable_roles is not None and soldier.role not in acceptable_roles:
+                        continue
+                    # Per-soldier post restriction: soldier can only serve at their restricted post
+                    if soldier.restricted_to_post_id is not None:
+                        if shift.post_id != soldier.restricted_to_post_id:
+                            continue
+                    # Rule 6: Reserve drivers for driver slots
+                    # If this is NOT a driver slot but the soldier IS a driver,
+                    # only allow it if there are more drivers than remaining driver slots.
+                    if role_key != 'driver' and soldier.role in driver_roles:
+                        remaining_driver_slots = total_driver_slots - filled_driver_slots
+                        if num_drivers <= remaining_driver_slots:
+                            continue
+                    # Rule 3: Post exclusion by role (e.g. מפקד/קצין can't guard at ש״ג)
+                    if soldier.role in ROLE_POST_EXCLUSIONS:
+                        if ROLE_POST_EXCLUSIONS[soldier.role] in post_name:
+                            continue
+                    # Rule 5: Soldier constraint (unavailability)
+                    if _is_blocked(soldier.id, shift, blocked):
                         continue
                     # Rule 1: Overlap check
                     if _has_overlap(soldier.id, shift, assigned_intervals):
@@ -173,26 +250,52 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                             continue
                     rested_candidates.append(soldier)
 
+                # Rule 4: Pick candidate with fewest shifts in recent window
+                # (shift's day + previous day). Spreads load without vacation penalty.
+                # Soldiers restricted to this post get priority (they have no alternative).
+                shift_day = shift.date
+                window_days = {shift_day, shift_day - timedelta(days=1)}
+
+                def _recent_count(soldier_id):
+                    return sum(1 for d in recent_shift_dates.get(soldier_id, []) if d in window_days)
+
+                def _sort_key(s):
+                    # 0 = restricted to this post (priority), 1 = unrestricted
+                    restricted_priority = 0 if s.restricted_to_post_id == shift.post_id else 1
+                    return (restricted_priority, _recent_count(s.id))
+
                 # Pick from rested first, fallback if empty
+                # Sort: restricted soldiers first, then fewest recent shifts
                 best = None
                 if rested_candidates:
+                    rested_candidates.sort(key=_sort_key)
                     best = rested_candidates[0]
                 elif fallback_candidates:
+                    fallback_candidates.sort(key=_sort_key)
                     best = fallback_candidates[0]
 
                 if best:
-                    assignment = ShiftAssignment(
-                        shift_id=shift.id,
-                        soldier_id=best.id,
-                        assigned_by='auto',
-                    )
-                    db.session.add(assignment)
+                    # In-memory fast check + savepoint insert for bulletproof dedup
+                    if (shift.id, best.id) in assigned_pairs:
+                        continue
+
+                    if not _safe_create_assignment(shift.id, best.id):
+                        continue  # duplicate in DB — skip
+
+                    assigned_pairs.add((shift.id, best.id))
                     assigned_intervals[best.id].append((shift.start_time, shift.end_time))
 
                     # Update last_shift_end for rest tracking
                     # Patrol: standby counts as rest → use patrol end_time
                     # Guard: use guard end_time
                     last_shift_end[best.id] = shift.end_time
+
+                    # Rule 4: track this assignment's date
+                    recent_shift_dates[best.id].append(shift.date)
+
+                    # Rule 6: track filled driver slots
+                    if role_key == 'driver':
+                        filled_driver_slots += 1
 
                     # Block standby time too for patrol (overlap prevention)
                     if shift.shift_type == 'patrol':
@@ -207,9 +310,19 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                     unassigned_shifts.append(shift.id)
 
     # Mirror patrol → standby
-    db.session.flush()
     standby_count = _assign_standby_shifts(actual_start, actual_end, post_ids)
     assigned_count += standby_count
+
+    # Second pass: ensure every shift has at least 1 soldier
+    coverage_count = _ensure_minimum_coverage(
+        week_start, week_end, soldiers, blocked, post_ids
+    )
+    assigned_count += coverage_count
+
+    # Re-mirror standby after coverage pass may have changed patrol assignments
+    if coverage_count > 0:
+        db.session.flush()
+        _assign_standby_shifts(actual_start, actual_end, post_ids)
 
     db.session.commit()
     return AssignmentResult(assigned_count, len(unassigned_shifts), unassigned_shifts)

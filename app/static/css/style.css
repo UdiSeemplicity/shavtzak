@@ -492,6 +492,50 @@ a:hover {
     font-weight: 400;
 }
 
+.day-soldier-stats {
+    display: flex;
+    gap: 0.35rem;
+    justify-content: center;
+    margin-top: 0.3rem;
+    font-weight: 400;
+}
+
+.day-stat {
+    font-size: 0.7rem;
+    padding: 0.1rem 0.3rem;
+    border-radius: 4px;
+    white-space: nowrap;
+}
+
+.day-stat.at-home {
+    background: #fef2f2;
+    color: #991b1b;
+}
+
+.day-stat.at-base {
+    background: #f0fdf4;
+    color: #166534;
+}
+
+.day-stat.available {
+    background: #eff6ff;
+    color: #1e40af;
+}
+
+.mobile-day-stats {
+    justify-content: flex-start;
+    padding: 0.4rem 0.5rem;
+    margin-bottom: 0.5rem;
+    background: #f9fafb;
+    border-radius: 8px;
+    border: 1px solid #e5e7eb;
+}
+
+.mobile-day-stats .day-stat {
+    font-size: 0.75rem;
+    padding: 0.15rem 0.4rem;
+}
+
 .post-cell {
     padding: 0.5rem 0.75rem;
     border-left: 1px solid #e5e7eb;
@@ -1323,6 +1367,46 @@ h3 {
 .bulk-modal h3 {
     margin: 0 0 1rem;
     font-size: 1.1rem;
+}
+
+/* Soldier bulk selection */
+#soldiers-table .soldier-checkbox {
+    cursor: pointer;
+    accent-color: #2563eb;
+    width: 16px;
+    height: 16px;
+}
+
+#soldiers-table tr.selected {
+    background: #eff6ff !important;
+}
+
+.soldier-card {
+    position: relative;
+}
+
+.soldier-card-checkbox {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    accent-color: #2563eb;
+    z-index: 2;
+    opacity: 0.4;
+    transition: opacity 0.15s;
+}
+
+.soldier-card:hover .soldier-card-checkbox,
+.soldier-card-checkbox:checked {
+    opacity: 1;
+}
+
+.soldier-card.selected {
+    outline: 2px solid #2563eb;
+    outline-offset: -1px;
+    background: #eff6ff !important;
 }
 
 /* ── Analytics ─────────────────────────────── */
