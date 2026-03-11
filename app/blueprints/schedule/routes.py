@@ -91,15 +91,18 @@ def weekly_view():
                        if l.start_time <= check_time and l.end_time > check_time
                        and l.soldier_id in all_soldier_ids}
 
-        at_home = len(at_home_ids)
-        at_base = total_active - at_home
-        available = sum(1 for s in all_soldiers
-                        if s.id not in at_home_ids and s.is_available)
+        at_home_names = sorted(s.full_name for s in all_soldiers if s.id in at_home_ids)
+        at_base_names = sorted(s.full_name for s in all_soldiers if s.id not in at_home_ids)
+        available_names = sorted(s.full_name for s in all_soldiers
+                                 if s.id not in at_home_ids and s.is_available)
 
         day_stats.append({
-            'at_home': at_home,
-            'at_base': at_base,
-            'available': available,
+            'at_home': len(at_home_names),
+            'at_base': len(at_base_names),
+            'available': len(available_names),
+            'at_home_names': ', '.join(at_home_names),
+            'at_base_names': ', '.join(at_base_names),
+            'available_names': ', '.join(available_names),
         })
 
     return render_template('schedule/weekly.html',
