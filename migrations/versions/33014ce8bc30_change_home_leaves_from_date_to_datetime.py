@@ -38,9 +38,9 @@ def upgrade():
             "    end_time = end_date::timestamp + interval '23 hours 59 minutes'"
         ))
 
-    # Make non-nullable
-    op.alter_column('soldier_home_leaves', 'start_time', nullable=False)
-    op.alter_column('soldier_home_leaves', 'end_time', nullable=False)
+    # Make non-nullable (existing_type required for MySQL)
+    op.alter_column('soldier_home_leaves', 'start_time', nullable=False, existing_type=sa.DateTime())
+    op.alter_column('soldier_home_leaves', 'end_time', nullable=False, existing_type=sa.DateTime())
 
     # Drop old columns and index
     with op.batch_alter_table('soldier_home_leaves', schema=None) as batch_op:
@@ -68,8 +68,8 @@ def downgrade():
             "SET start_date = start_time::date, end_date = end_time::date"
         ))
 
-    op.alter_column('soldier_home_leaves', 'start_date', nullable=False)
-    op.alter_column('soldier_home_leaves', 'end_date', nullable=False)
+    op.alter_column('soldier_home_leaves', 'start_date', nullable=False, existing_type=sa.Date())
+    op.alter_column('soldier_home_leaves', 'end_date', nullable=False, existing_type=sa.Date())
 
     with op.batch_alter_table('soldier_home_leaves', schema=None) as batch_op:
         batch_op.create_index('ix_soldier_home_leaves_dates', ['start_date', 'end_date'], unique=False)
