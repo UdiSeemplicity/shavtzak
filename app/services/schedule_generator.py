@@ -93,10 +93,14 @@ def _generate_standby_shifts(week_start: date, week_end: date) -> int:
     patrol_posts = Post.query.filter_by(is_active=True, post_type='patrol').all()
     count = 0
 
+    # Include patrols from the day before the week — their standby may fall
+    # on the first day of this week (e.g. Sat 22:00-06:00 → Sun 06:00-14:00).
+    prev_day = week_start - timedelta(days=1)
+
     for post in patrol_posts:
         patrol_shifts = Shift.query.filter(
             Shift.post_id == post.id,
-            Shift.date >= week_start,
+            Shift.date >= prev_day,
             Shift.date < week_end,
             Shift.shift_type == 'patrol',
         ).order_by(Shift.start_time).all()
