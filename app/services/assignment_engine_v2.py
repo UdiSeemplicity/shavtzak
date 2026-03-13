@@ -178,12 +178,14 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
             assigned_intervals[ea.soldier_id].append(
                 (ea.shift.start_time, ea.shift.end_time)
             )
-            # Track rest: for patrol, standby counts as rest (use patrol end)
-            # For guard/other, use shift end
-            shift_end = ea.shift.end_time
-            current = last_shift_end[ea.soldier_id]
-            if current is None or shift_end > current:
-                last_shift_end[ea.soldier_id] = shift_end
+            # Track rest: standby counts as rest in V2, so we only update
+            # last_shift_end for non-standby shifts.  This way rest is
+            # measured from patrol end (e.g. 22:00), not standby end (06:00).
+            if ea.shift.shift_type != 'standby':
+                shift_end = ea.shift.end_time
+                current = last_shift_end[ea.soldier_id]
+                if current is None or shift_end > current:
+                    last_shift_end[ea.soldier_id] = shift_end
             # Track recent dates (non-standby only)
             if ea.shift.shift_type != 'standby' and ea.soldier_id in recent_shift_dates:
                 recent_shift_dates[ea.soldier_id].append(ea.shift.date)

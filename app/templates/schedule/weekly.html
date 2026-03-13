@@ -108,7 +108,9 @@
                     <div class="mobile-shift-time">{% if shift.shift_type == 'standby' %}כוננות {% endif %}{{ shift.start_time.strftime('%H:%M') }}-{{ shift.end_time.strftime('%H:%M') }}</div>
                     <div class="mobile-shift-soldiers">
                         {% for a in shift.assignments if a.soldier.is_active %}
-                        <span class="mobile-soldier-name">{{ a.soldier.full_name }}</span>
+                        <span class="mobile-soldier-name explain-trigger"
+                              data-shift-id="{{ shift.id }}"
+                              data-soldier-id="{{ a.soldier.id }}">{{ a.soldier.full_name }}</span>
                         {% endfor %}
                         {% if shift.assignments | length < shift.post.total_soldiers_required %}
                         <span class="mobile-shift-empty">חסר שיבוץ</span>
@@ -164,7 +166,9 @@
                         {% endif %}
                         <div class="shift-time">{% if shift.shift_type == 'standby' %}כוננות {% endif %}{{ shift.start_time.strftime('%H:%M') }}-{{ shift.end_time.strftime('%H:%M') }}</div>
                         {% for a in shift.assignments if a.soldier.is_active %}
-                        <div class="shift-soldier">{{ a.soldier.full_name }}</div>
+                        <div class="shift-soldier explain-trigger"
+                             data-shift-id="{{ shift.id }}"
+                             data-soldier-id="{{ a.soldier.id }}">{{ a.soldier.full_name }}</div>
                         {% endfor %}
                         {% if shift.assignments | length < shift.post.total_soldiers_required %}
                         <div class="shift-empty">חסר שיבוץ</div>
@@ -259,4 +263,21 @@
     </div>
 </div>
 {% endif %}
+
+<!-- Explain Assignment Modal (available to all users) -->
+<div id="explain-modal" class="bulk-modal-overlay" style="display:none"
+     onclick="if(event.target===this)hideExplainModal()">
+    <div class="bulk-modal explain-modal">
+        <div class="explain-header">
+            <h3 id="explain-title">למה שובץ?</h3>
+            <button class="explain-close" onclick="hideExplainModal()">&times;</button>
+        </div>
+        <div id="explain-loading" style="text-align:center; padding:2rem;">טוען...</div>
+        <div id="explain-content" style="display:none">
+            <div id="explain-shift-info" class="explain-section"></div>
+            <div id="explain-soldier-info" class="explain-section"></div>
+            <div id="explain-others" class="explain-section"></div>
+        </div>
+    </div>
+</div>
 {% endblock %}

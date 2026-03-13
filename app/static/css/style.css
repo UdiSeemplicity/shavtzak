@@ -2688,3 +2688,129 @@ h3 {
         justify-content: center;
     }
 }
+
+/* ── Explain Assignment Modal ──────────────── */
+
+.explain-trigger {
+    cursor: pointer;
+    transition: background 0.15s;
+    border-radius: 3px;
+}
+
+.explain-trigger:hover {
+    background: rgba(37, 99, 235, 0.12);
+}
+
+.explain-modal {
+    max-width: 500px;
+    max-height: 80vh;
+    overflow-y: auto;
+}
+
+.explain-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1rem;
+}
+
+.explain-header h3 {
+    margin: 0;
+    font-size: 1.1rem;
+}
+
+.explain-close {
+    background: none;
+    border: none;
+    font-size: 1.5rem;
+    cursor: pointer;
+    color: #6b7280;
+    padding: 0 0.3rem;
+    line-height: 1;
+}
+
+.explain-close:hover {
+    color: #1f2937;
+}
+
+.explain-section {
+    margin-bottom: 1rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+.explain-section:last-child {
+    border-bottom: none;
+    margin-bottom: 0;
+}
+
+.explain-section h4 {
+    font-size: 0.95rem;
+    margin: 0 0 0.5rem;
+    color: #374151;
+}
+
+.explain-detail-row {
+    font-size: 0.85rem;
+    margin-bottom: 0.25rem;
+    color: #4b5563;
+}
+
+.explain-tag {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    margin-bottom: 0.4rem;
+}
+
+.explain-tag.restricted {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.explain-group {
+    margin-bottom: 0.6rem;
+}
+
+.explain-group-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    margin-bottom: 0.3rem;
+}
+
+.explain-group.eligible .explain-group-label {
+    color: #16a34a;
+}
+
+.explain-group.blocked .explain-group-label {
+    color: #dc2626;
+}
+
+.explain-group-names {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.explain-candidate {
+    display: inline-block;
+    background: #f3f4f6;
+    padding: 0.15rem 0.4rem;
+    border-radius: 3px;
+    font-size: 0.8rem;
+    color: #374151;
+    cursor: default;
+}
+
+.explain-candidate:hover {
+    background: #e5e7eb;
+}
+
+@media (max-width: 768px) {
+    .explain-modal {
+        width: calc(100vw - 2rem);
+        max-width: none;
+        margin: 1rem;
+    }
+}

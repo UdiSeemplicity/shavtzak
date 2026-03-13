@@ -3,12 +3,18 @@ from flask_login import current_user
 from app.blueprints.api import api_bp
 from app.auth_utils import admin_required
 from app.extensions import db
-from app.models.soldier import Soldier, SoldierHomeLeave, refresh_is_at_home, batch_refresh_at_home
+from app.models.soldier import Soldier, SoldierConstraint, SoldierHomeLeave, refresh_is_at_home, batch_refresh_at_home
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
-from app.models.post import REQUIREMENT_ROLE_LABELS
-from app.models.role import get_role_labels
-from app.services.assignment_engine import compute_role_slots, remove_conflicting_assignments
+from app.models.post import REQUIREMENT_ROLE_LABELS, ROLE_POST_EXCLUSIONS, ROLE_LABELS
+from app.models.role import get_role_labels, get_role_map
+from app.services.assignment_engine import (
+    compute_role_slots, remove_conflicting_assignments,
+    _build_blocked_intervals, _add_home_leave_intervals, _is_blocked,
+)
+from app.services.assignment_engine_v2 import (
+    _has_overlap, _get_rest_hours, MINIMUM_REST_HOURS, FALLBACK_REST_HOURS,
+)
 from datetime import datetime, timedelta, date as date_type, time as time_type
 
 
@@ -356,3 +362,233 @@ def bulk_return_to_base():
 
     db.session.commit()
     return jsonify({'returned': returned_count})
+
+
+# ── Assignment Explanation ─────────────────────────────────────
+
+@api_bp.route('/shifts/<int:shift_id>/assignments/<int:soldier_id>/explain')
+def explain_assignment(shift_id, soldier_id):
+    """Explain why a soldier was assigned to a shift.
+
+    Re-runs the V2 engine filtering logic against all soldiers for this shift,
+    showing which checks the assigned soldier passed and why others were blocked.
+    """
+    # Load assignment, shift, soldier
+    assignment = ShiftAssignment.query.filter_by(
+        shift_id=shift_id, soldier_id=soldier_id, status='assigned'
+    ).first_or_404()
+    shift = Shift.query.get_or_404(shift_id)
+    assigned_soldier = Soldier.query.get_or_404(soldier_id)
+
+    # Basic shift info
+    type_labels = {'guard': 'שמירה', 'patrol': 'סיור', 'standby': 'כוננות'}
+    result = {
+        'soldier_name': assigned_soldier.full_name,
+        'shift_info': {
+            'post_name': shift.post.name,
+            'time': f"{shift.start_time.strftime('%H:%M')}-{shift.end_time.strftime('%H:%M')}",
+            'date': shift.date.strftime('%d/%m'),
+            'type': type_labels.get(shift.shift_type, shift.shift_type),
+        },
+        'assigned_by': 'אוטומטי' if assignment.assigned_by == 'auto' else 'ידני',
+        'assigned_at': assignment.assigned_at.strftime('%d/%m %H:%M') if assignment.assigned_at else '',
+    }
+
+    # Standby: simple explanation — mirrored from patrol
+    if shift.shift_type == 'standby' and shift.source_shift_id:
+        result['explanation'] = {
+            'summary': 'שובץ ככיתת כוננות — שיקוף אוטומטי מהסיור המקושר',
+            'rest_hours': None,
+            'recent_shifts_count': None,
+            'was_restricted': False,
+        }
+        result['other_candidates'] = []
+        return jsonify(result)
+
+    # Manual: no engine analysis needed
+    if assignment.assigned_by != 'auto':
+        result['explanation'] = {
+            'summary': 'שובץ ידנית על ידי מפקד',
+            'rest_hours': None,
+            'recent_shifts_count': None,
+            'was_restricted': False,
+        }
+        result['other_candidates'] = []
+        return jsonify(result)
+
+    # ── Auto assignment: replay V2 engine checks ──
+
+    mahlaka_id = getattr(current_user, 'mahlaka_id', None)
+    if mahlaka_id:
+        role_map = get_role_map(mahlaka_id)
+        role_labels = get_role_labels(mahlaka_id)
+    else:
+        from app.models.post import REQUIREMENT_ROLE_MAP
+        role_map = REQUIREMENT_ROLE_MAP
+        role_labels = ROLE_LABELS
+
+    # Determine acceptable roles for this shift's slot
+    acceptable_roles = None
+    if shift.shift_type == 'patrol' and shift.post.role_requirements:
+        current_asg = ShiftAssignment.query.filter_by(
+            shift_id=shift.id, status='assigned'
+        ).all()
+        # Exclude the target soldier to simulate pre-assignment state
+        other_asg = [a for a in current_asg if a.soldier_id != soldier_id]
+        role_slots = compute_role_slots(shift.post, other_asg, role_map)
+        # Find which slot this soldier fills
+        for rk, cnt in role_slots:
+            if rk is not None:
+                slot_roles = role_map.get(rk, set())
+                if assigned_soldier.role in slot_roles:
+                    acceptable_roles = slot_roles
+                    break
+            else:
+                acceptable_roles = None
+                break
+        if acceptable_roles is None and role_slots:
+            # Fallback: use the first available slot
+            rk = role_slots[0][0]
+            if rk:
+                acceptable_roles = role_map.get(rk, set())
+
+    # Load all active+available soldiers
+    soldiers = Soldier.query.filter_by(is_active=True, is_available=True).all()
+
+    # Build blocked intervals
+    soldier_ids = [s.id for s in soldiers]
+    constraints = SoldierConstraint.query.filter(
+        SoldierConstraint.soldier_id.in_(soldier_ids),
+    ).all()
+    week_start = shift.date - timedelta(days=shift.date.weekday() + 1)  # Sunday
+    if shift.date.weekday() == 6:  # Already Sunday
+        week_start = shift.date
+    week_end = week_start + timedelta(days=7)
+    blocked = _build_blocked_intervals(constraints, week_start, week_end)
+    _add_home_leave_intervals(blocked, soldier_ids, week_start, week_end)
+
+    # Build assigned_intervals and last_shift_end from existing assignments
+    # EXCLUDE the target assignment to simulate pre-assignment state
+    lookback_start = shift.date - timedelta(days=2)
+    existing = ShiftAssignment.query.join(Shift).filter(
+        Shift.date >= lookback_start,
+        Shift.date < week_end,
+        ShiftAssignment.status == 'assigned',
+    ).all()
+
+    assigned_intervals = {s.id: [] for s in soldiers}
+    last_shift_end = {s.id: None for s in soldiers}
+    recent_shift_dates = {s.id: [] for s in soldiers}
+
+    for ea in existing:
+        # Skip the target assignment itself
+        if ea.shift_id == shift_id and ea.soldier_id == soldier_id:
+            continue
+        # Only include shifts that START before the target shift, to simulate
+        # the chronological state at assignment time (V2 processes in order).
+        if ea.shift.start_time >= shift.start_time and ea.shift_id != shift_id:
+            continue
+        if ea.soldier_id in assigned_intervals:
+            assigned_intervals[ea.soldier_id].append(
+                (ea.shift.start_time, ea.shift.end_time)
+            )
+            # V2: standby counts as rest — skip standby for last_shift_end
+            if ea.shift.shift_type != 'standby':
+                end = ea.shift.end_time
+                cur = last_shift_end[ea.soldier_id]
+                if cur is None or end > cur:
+                    last_shift_end[ea.soldier_id] = end
+            # Track recent dates (non-standby)
+            if ea.shift.shift_type != 'standby' and ea.soldier_id in recent_shift_dates:
+                recent_shift_dates[ea.soldier_id].append(ea.shift.date)
+
+    # Fairness window (shift date + previous day)
+    window_days = {shift.date, shift.date - timedelta(days=1)}
+
+    def recent_count(sid):
+        return sum(1 for d in recent_shift_dates.get(sid, []) if d in window_days)
+
+    # Post name for exclusion check
+    post_name = shift.post.name if shift.post else ''
+
+    # ── Compute explanation for the assigned soldier first ──
+    # Always compute, even if soldier is currently blocked (they may have
+    # gone on home leave or become unavailable AFTER assignment).
+    asg_rest = _get_rest_hours(soldier_id, shift, last_shift_end)
+    asg_rc = recent_count(soldier_id)
+    asg_restricted = assigned_soldier.restricted_to_post_id == shift.post_id
+    assigned_explanation = {
+        'rest_hours': round(asg_rest, 1) if asg_rest is not None else None,
+        'recent_shifts_count': asg_rc,
+        'was_restricted': asg_restricted,
+        'summary': None,
+    }
+
+    # ── Evaluate all other soldiers ──
+    other_candidates = []
+
+    for soldier in soldiers:
+        if soldier.id == soldier_id:
+            continue  # already handled above
+
+        status = None
+        detail = ''
+        sol_role_label = role_labels.get(soldier.role, soldier.role)
+
+        # Check 1: Role
+        if acceptable_roles is not None and soldier.role not in acceptable_roles:
+            status = 'blocked_role'
+            detail = f'תפקיד {sol_role_label} לא מתאים למשבצת'
+        # Check 2: Post restriction
+        elif soldier.restricted_to_post_id is not None and shift.post_id != soldier.restricted_to_post_id:
+            restricted_post = soldier.restricted_to_post
+            rp_name = restricted_post.name if restricted_post else '?'
+            status = 'blocked_restriction'
+            detail = f'מוגבל לעמדה {rp_name}'
+        # Check 3: Post exclusion by role
+        elif soldier.role in ROLE_POST_EXCLUSIONS and ROLE_POST_EXCLUSIONS[soldier.role] in post_name:
+            status = 'blocked_post_exclusion'
+            detail = f'תפקיד {sol_role_label} לא יכול לשרת ב{post_name}'
+        # Check 4: Constraint / home leave
+        elif _is_blocked(soldier.id, shift, blocked):
+            # Determine if it's home leave
+            is_home = False
+            for iv in blocked.get(soldier.id, []):
+                if len(iv) == 3 and iv[2] == 'home_leave':
+                    if iv[0] <= shift.start_time < iv[1]:
+                        is_home = True
+                        break
+            if is_home:
+                status = 'blocked_home_leave'
+                detail = 'בחופשת בית'
+            else:
+                status = 'blocked_constraint'
+                detail = 'אילוץ אי-זמינות'
+        # Check 5: Overlap
+        elif _has_overlap(soldier.id, shift, assigned_intervals):
+            status = 'blocked_overlap'
+            detail = 'חפיפה עם משמרת אחרת'
+        else:
+            # Check 6: Rest
+            rest = _get_rest_hours(soldier.id, shift, last_shift_end)
+            if rest is not None and rest < FALLBACK_REST_HOURS:
+                status = 'blocked_rest'
+                detail = f'מנוחה {round(rest, 1)} שעות (מינימום {FALLBACK_REST_HOURS})'
+            else:
+                # Soldier is eligible
+                rc = recent_count(soldier.id)
+                status = 'eligible'
+                if rest is not None and rest < MINIMUM_REST_HOURS:
+                    detail = f'זמין (מנוחה {round(rest, 1)} שעות, {rc} משמרות בחלון)'
+                else:
+                    detail = f'זמין — {rc} משמרות בחלון'
+
+        other_candidates.append({
+            'soldier_name': soldier.full_name,
+            'status': status,
+            'detail': detail,
+        })
+
+    result['explanation'] = assigned_explanation
+    result['other_candidates'] = other_candidates
+    return jsonify(result)
