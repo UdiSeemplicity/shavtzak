@@ -1,3 +1,4 @@
+import os
 import click
 from flask import Flask, redirect, url_for, render_template
 from flask_login import login_required
@@ -5,7 +6,9 @@ from app.config import config
 from app.extensions import db, migrate, login_manager
 
 
-def create_app(config_name='development'):
+def create_app(config_name=None):
+    if config_name is None:
+        config_name = os.environ.get('FLASK_CONFIG', 'development')
     app = Flask(__name__)
     app.config.from_object(config[config_name])
 
