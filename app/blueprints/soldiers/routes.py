@@ -8,7 +8,6 @@ from app.models.shift import Shift
 from app.models.post import Post
 from app.models.role import get_role_labels, get_roles_list
 from app.services.assignment_engine import remove_conflicting_assignments
-from app.models.mahlaka_config import get_config
 from datetime import datetime, date, timedelta, time
 
 
@@ -52,7 +51,6 @@ def list_soldiers():
 def new_soldier():
     if request.method == 'POST':
         restricted = request.form.get('restricted_to_post_id')
-        cfg = get_config(current_user.mahlaka_id)
         soldier = Soldier(
             first_name=request.form['first_name'],
             last_name=request.form['last_name'],
@@ -60,7 +58,6 @@ def new_soldier():
             role=request.form.get('role', 'soldier'),
             notes=request.form.get('notes', ''),
             restricted_to_post_id=int(restricted) if restricted else None,
-            onboarding_until=datetime.now() + timedelta(days=cfg.onboarding_duration_days),
         )
         db.session.add(soldier)
         db.session.commit()
@@ -124,20 +121,12 @@ def edit_soldier(soldier_id):
         soldier.role = request.form.get('role', 'soldier')
         soldier.notes = request.form.get('notes', '')
         soldier.restricted_to_post_id = int(restricted) if restricted else None
-        # Onboarding toggle
-        if 'is_onboarding' in request.form:
-            if not soldier.onboarding_until or soldier.onboarding_until <= datetime.now():
-                cfg = get_config(current_user.mahlaka_id)
-                soldier.onboarding_until = datetime.now() + timedelta(days=cfg.onboarding_duration_days)
-        else:
-            soldier.onboarding_until = None
         db.session.commit()
         flash('פרטי החייל עודכנו', 'success')
         return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
     posts = Post.query.filter_by(is_active=True).order_by(Post.name).all()
     roles = get_roles_list(current_user.mahlaka_id)
-    return render_template('soldiers/form.html', soldier=soldier, posts=posts, roles=roles,
-                           now=datetime.now())
+    return render_template('soldiers/form.html', soldier=soldier, posts=posts, roles=roles)
 
 
 @soldiers_bp.route('/<int:soldier_id>/delete', methods=['POST'])

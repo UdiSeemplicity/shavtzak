@@ -46,19 +46,6 @@
         </select>
     </div>
 
-    {% if soldier %}
-    <div class="form-group">
-        <label>
-            <input type="checkbox" name="is_onboarding" value="1"
-                   {{ 'checked' if soldier.onboarding_until and soldier.onboarding_until > now else '' }}>
-            תקופת קליטה
-            {% if soldier.onboarding_until and soldier.onboarding_until > now %}
-            <span style="color:#6b7280; font-size:0.85em;">(עד {{ soldier.onboarding_until.strftime('%d/%m/%Y') }})</span>
-            {% endif %}
-        </label>
-    </div>
-    {% endif %}
-
     <div class="form-group">
         <label for="notes">הערות</label>
         <textarea id="notes" name="notes" rows="3">{{ soldier.notes if soldier else '' }}</textarea>

@@ -35,9 +35,6 @@
                 {% if soldier.restricted_to_post %}
                 <span class="block-badge" style="background:#fee2e2; color:#991b1b;" title="מוגבל לעמדה: {{ soldier.restricted_to_post.name }}">{{ soldier.restricted_to_post.name }}</span>
                 {% endif %}
-                {% if soldier.onboarding_until and soldier.onboarding_until > now %}
-                <span class="block-badge" style="background:#dbeafe; color:#1e40af;" title="בקליטה עד {{ soldier.onboarding_until.strftime('%d/%m/%Y') }}">קליטה</span>
-                {% endif %}
                 {% if soldier.is_at_home and soldier.id in leave_end_dates %}
                 <span class="block-badge" style="background:#fef2f2; color:#dc2626;" title="בבית עד {{ leave_end_dates[soldier.id].strftime('%d/%m/%Y %H:%M') }}">עד {{ leave_end_dates[soldier.id].strftime('%d/%m %H:%M') }}</span>
                 {% endif %}
@@ -78,9 +75,6 @@
             </a>
             {% if soldier.id in blocked_ids %}
             <span class="block-badge">חסום</span>
-            {% endif %}
-            {% if soldier.onboarding_until and soldier.onboarding_until > now %}
-            <span class="block-badge" style="background:#dbeafe; color:#1e40af;">קליטה</span>
             {% endif %}
             {% if soldier.is_at_home and soldier.id in leave_end_dates %}
             <span class="block-badge" style="background:#fef2f2; color:#dc2626;">עד {{ leave_end_dates[soldier.id].strftime('%d/%m %H:%M') }}</span>
