@@ -18,8 +18,9 @@ def login():
             execution_options={"skip_tenant_filter": True}
         ).scalar_one_or_none()
 
+        remember = 'remember' in request.form
         if user and user.check_password(password):
-            login_user(user)
+            login_user(user, remember=remember)
             next_page = request.args.get('next')
             flash('התחברת בהצלחה', 'success')
             return redirect(next_page or url_for('schedule.weekly_view'))
