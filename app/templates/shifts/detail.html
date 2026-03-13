@@ -125,11 +125,16 @@ async function assignSoldier(shiftId) {
     const soldierId = select.value;
     if (!soldierId) return;
 
-    await fetch('/api/assignments', {
+    const resp = await fetch('/api/assignments', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({shift_id: shiftId, soldier_id: parseInt(soldierId)})
     });
+    if (!resp.ok) {
+        const data = await resp.json();
+        alert(data.error || 'שגיאה בשיבוץ');
+        return;
+    }
     location.reload();
 }
 

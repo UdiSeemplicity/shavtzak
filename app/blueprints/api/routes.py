@@ -118,6 +118,16 @@ def available_soldiers(shift_id):
 @admin_required
 def create_assignment():
     data = request.get_json()
+    shift = Shift.query.get_or_404(data['shift_id'])
+    current_assignments = ShiftAssignment.query.filter_by(shift_id=shift.id).all()
+    current_count = len(current_assignments)
+
+    # Determine max capacity from the post's configuration
+    max_count = shift.post.total_soldiers_required if shift.post else 1
+
+    if current_count >= max_count:
+        return jsonify({'error': f'המשמרת מלאה ({current_count}/{max_count})'}), 400
+
     assignment = ShiftAssignment(
         shift_id=data['shift_id'],
         soldier_id=data['soldier_id'],
