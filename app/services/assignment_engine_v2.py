@@ -30,6 +30,8 @@ Rule 6: Driver reservation.
   - Drivers can fill soldier slots (guard + patrol soldier position), but only
     if there are enough drivers left for remaining driver-specific slots.
   - Prevents all drivers being consumed in soldier slots, leaving none for patrol.
+  - Fallback: if no soldier-role candidates exist for a patrol slot, drivers
+    can fill it even if driver slots remain (skip reservation check).
 """
 
 from datetime import date, time, timedelta, datetime
@@ -129,8 +131,14 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
             if needed > 0:
                 shifts_needing_assignment.append((shift, [(None, needed)]))
 
-    # Sort chronologically
-    shifts_needing_assignment.sort(key=lambda x: (x[0].date, x[0].start_time))
+    # Sort: chronologically, but patrol before guard at the same time.
+    # Patrols have strict role requirements and are harder to fill, so they
+    # get first pick of soldiers before guards consume them.
+    type_priority = {'patrol': 0, 'guard': 1}
+    shifts_needing_assignment.sort(
+        key=lambda x: (x[0].date, x[0].start_time,
+                       type_priority.get(x[0].shift_type, 2))
+    )
 
     # --- Load available soldiers ---
     # Note: we do NOT filter is_at_home here. Home leave intervals (added below)
@@ -213,46 +221,62 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                 acceptable_roles = None  # any role
 
             for _ in range(count):
-                rested_candidates = []    # 8h+ rest
-                fallback_candidates = []  # 6h+ rest
-
                 post_name = shift.post.name if shift.post else ''
 
-                for soldier in soldiers:
-                    # Role filter
-                    if acceptable_roles is not None and soldier.role not in acceptable_roles:
-                        continue
-                    # Per-soldier post restriction: soldier can only serve at their restricted post
-                    if soldier.restricted_to_post_id is not None:
-                        if shift.post_id != soldier.restricted_to_post_id:
+                def _find_candidates(roles_filter, skip_driver_reservation=False):
+                    """Find rested and fallback candidates for the given role filter."""
+                    rested = []
+                    fallback = []
+                    for soldier in soldiers:
+                        # Role filter
+                        if roles_filter is not None and soldier.role not in roles_filter:
                             continue
-                    # Rule 6: Reserve drivers for driver slots
-                    # If this is NOT a driver slot but the soldier IS a driver,
-                    # only allow it if there are more drivers than remaining driver slots.
-                    if role_key != 'driver' and soldier.role in driver_roles:
-                        remaining_driver_slots = total_driver_slots - filled_driver_slots
-                        if num_drivers <= remaining_driver_slots:
+                        # Per-soldier post restriction
+                        if soldier.restricted_to_post_id is not None:
+                            if shift.post_id != soldier.restricted_to_post_id:
+                                continue
+                        # Rule 6: Reserve drivers for driver slots
+                        if (not skip_driver_reservation
+                                and role_key != 'driver'
+                                and soldier.role in driver_roles):
+                            remaining_driver_slots = total_driver_slots - filled_driver_slots
+                            if num_drivers <= remaining_driver_slots:
+                                continue
+                        # Rule 3: Post exclusion by role
+                        if soldier.role in ROLE_POST_EXCLUSIONS:
+                            if ROLE_POST_EXCLUSIONS[soldier.role] in post_name:
+                                continue
+                        # Rule 5: Soldier constraint (unavailability)
+                        if _is_blocked(soldier.id, shift, blocked):
                             continue
-                    # Rule 3: Post exclusion by role (e.g. מפקד/קצין can't guard at ש״ג)
-                    if soldier.role in ROLE_POST_EXCLUSIONS:
-                        if ROLE_POST_EXCLUSIONS[soldier.role] in post_name:
+                        # Rule 1: Overlap check
+                        if _has_overlap(soldier.id, shift, assigned_intervals):
                             continue
-                    # Rule 5: Soldier constraint (unavailability)
-                    if _is_blocked(soldier.id, shift, blocked):
-                        continue
-                    # Rule 1: Overlap check
-                    if _has_overlap(soldier.id, shift, assigned_intervals):
-                        continue
+                        # Rule 2: Rest check
+                        rest = _get_rest_hours(soldier.id, shift, last_shift_end)
+                        if rest is not None:
+                            if rest < FALLBACK_REST_HOURS:
+                                continue
+                            elif rest < MINIMUM_REST_HOURS:
+                                fallback.append(soldier)
+                                continue
+                        rested.append(soldier)
+                    return rested, fallback
 
-                    # Rule 2: Rest check
-                    rest = _get_rest_hours(soldier.id, shift, last_shift_end)
-                    if rest is not None:
-                        if rest < FALLBACK_REST_HOURS:
-                            continue  # hard minimum — skip completely
-                        elif rest < MINIMUM_REST_HOURS:
-                            fallback_candidates.append(soldier)
-                            continue
-                    rested_candidates.append(soldier)
+                rested_candidates, fallback_candidates = _find_candidates(acceptable_roles)
+
+                # If no candidates found and this is a typed patrol slot,
+                # retry with drivers included — a driver can fill a soldier
+                # slot when no actual soldiers are available.
+                # skip_driver_reservation=True bypasses Rule 6 so drivers
+                # aren't blocked by the reservation check.
+                if (not rested_candidates and not fallback_candidates
+                        and acceptable_roles is not None
+                        and role_key != 'driver'):
+                    expanded_roles = acceptable_roles | driver_roles
+                    rested_candidates, fallback_candidates = _find_candidates(
+                        expanded_roles, skip_driver_reservation=True
+                    )
 
                 # Rule 4: Pick candidate with fewest shifts in recent window
                 # (shift's day + previous day). Spreads load without vacation penalty.

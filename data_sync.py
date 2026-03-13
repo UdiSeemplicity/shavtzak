@@ -129,16 +129,19 @@ def register_commands(app):
                 return None
             return time.fromisoformat(val)
 
-        # Clear existing data (reverse FK order)
+        # Clear existing data (disable FK checks for clean wipe)
         click.echo("Clearing existing data...")
+        db.session.execute(db.text('SET session_replication_role = replica'))
         ShiftAssignment.query.delete()
         Shift.query.delete()
         ShiftTemplate.query.delete()
         PostRoleRequirement.query.delete()
         SoldierConstraint.query.delete()
         SoldierHomeLeave.query.delete()
-        Post.query.delete()
+        WeekSnapshot.query.delete()
         Soldier.query.delete()
+        Post.query.delete()
+        db.session.execute(db.text('SET session_replication_role = DEFAULT'))
         db.session.commit()
 
         # Import soldiers
