@@ -74,6 +74,7 @@ def register_commands(app):
                 'shift_duration_hours': p.shift_duration_hours,
                 'shift_start_time': dt(p.shift_start_time),
                 'mahlaka_id': p.mahlaka_id,
+                'generates_standby': p.generates_standby,
             } for p in posts],
 
             'post_role_requirements': [{
@@ -157,12 +158,13 @@ def register_commands(app):
         # Import posts
         for row in data.get('posts', []):
             db.session.execute(db.text(
-                "INSERT INTO posts (id, name, post_type, description, soldiers_required, is_active, created_at, shift_duration_hours, shift_start_time, mahlaka_id) "
-                "VALUES (:id, :name, :post_type, :description, :soldiers_required, :is_active, :created_at, :shift_duration_hours, :shift_start_time, :mahlaka_id)"
+                "INSERT INTO posts (id, name, post_type, description, soldiers_required, is_active, created_at, shift_duration_hours, shift_start_time, mahlaka_id, generates_standby) "
+                "VALUES (:id, :name, :post_type, :description, :soldiers_required, :is_active, :created_at, :shift_duration_hours, :shift_start_time, :mahlaka_id, :generates_standby)"
             ), {**row, 'created_at': parse_dt(row['created_at']),
                 'shift_duration_hours': row.get('shift_duration_hours', 4),
                 'shift_start_time': parse_time(row.get('shift_start_time', '06:00:00')),
-                'mahlaka_id': row.get('mahlaka_id', mahlaka_id)})
+                'mahlaka_id': row.get('mahlaka_id', mahlaka_id),
+                'generates_standby': row.get('generates_standby', False)})
         click.echo(f"  posts: {len(data.get('posts', []))}")
 
         # Import post_role_requirements

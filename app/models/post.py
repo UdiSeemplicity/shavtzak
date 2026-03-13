@@ -49,6 +49,9 @@ class Post(db.Model):
     shift_duration_hours = db.Column(db.Integer, nullable=False, default=4)
     shift_start_time = db.Column(db.Time, nullable=False, default=time(6, 0))  # default 06:00
 
+    # When True, generating shifts for this patrol also creates standby (כוננות) shifts
+    generates_standby = db.Column(db.Boolean, nullable=False, default=False)
+
     shifts = db.relationship('Shift', back_populates='post')
     templates = db.relationship('ShiftTemplate', back_populates='post')
     role_requirements = db.relationship('PostRoleRequirement', back_populates='post',

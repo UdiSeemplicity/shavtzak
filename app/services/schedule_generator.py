@@ -32,10 +32,16 @@ def generate_week_shifts(week_start: date, post_id: int = None,
         posts = Post.query.filter_by(is_active=True).all()
     count = 0
 
+    # Collect post IDs that generate standby
+    standby_source_ids = set()
+
     for post in posts:
-        # Skip the standby post — it's auto-generated from patrol shifts
+        # Skip the standby target post — its shifts are auto-generated
         if 'כוננות' in post.name:
             continue
+
+        if post.generates_standby:
+            standby_source_ids.add(post.id)
 
         duration_hours = post.shift_duration_hours or 4
         cycle_start = post.shift_start_time or time(6, 0)
@@ -87,22 +93,27 @@ def generate_week_shifts(week_start: date, post_id: int = None,
     # Flush to get IDs for patrol shifts before creating standby
     db.session.flush()
 
-    # Generate standby shifts for patrol posts
+    # Generate standby shifts for patrol posts that have generates_standby=True
     standby_count = _generate_standby_shifts(week_start, week_end,
-                                             target_dates=target_dates)
+                                             target_dates=target_dates,
+                                             source_post_ids=standby_source_ids)
 
     db.session.commit()
     return count + standby_count
 
 
 def _generate_standby_shifts(week_start: date, week_end: date,
-                             target_dates: list = None) -> int:
-    """Generate standby shifts: after each patrol, same soldiers go on כיתת כוננות.
+                             target_dates: list = None,
+                             source_post_ids: set = None) -> int:
+    """Generate standby shifts for patrol posts that have generates_standby=True.
 
-    For each patrol shift, creates a standby shift of the same duration
-    starting when the patrol ends, on the כיתת כוננות post.
+    For each qualifying patrol shift, creates a standby shift of the same
+    duration starting when the patrol ends, on the כיתת כוננות post.
     Only creates if no standby already exists for that time slot.
     """
+    if not source_post_ids:
+        return 0
+
     # Find the standby post (כיתת כוננות)
     standby_post = Post.query.filter(
         Post.is_active == True,
@@ -112,7 +123,10 @@ def _generate_standby_shifts(week_start: date, week_end: date,
     if not standby_post:
         return 0
 
-    patrol_posts = Post.query.filter_by(is_active=True, post_type='patrol').all()
+    patrol_posts = Post.query.filter(
+        Post.is_active == True,
+        Post.id.in_(source_post_ids),
+    ).all()
     count = 0
 
     # Include patrols from the day before the week — their standby may fall

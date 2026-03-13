@@ -57,6 +57,7 @@ def new_post():
             soldiers_required=int(request.form.get('soldiers_required', 1)),
         )
         _parse_shift_settings(post)
+        post.generates_standby = 'generates_standby' in request.form
         db.session.add(post)
         db.session.flush()  # get post.id before adding requirements
 
@@ -78,10 +79,12 @@ def edit_post(post_id):
         post.description = request.form.get('description', '')
         _parse_shift_settings(post)
 
+        post.generates_standby = 'generates_standby' in request.form
         if post.post_type == 'patrol':
             _save_role_requirements(post)
         else:
             post.soldiers_required = int(request.form.get('soldiers_required', 1))
+            post.generates_standby = False  # only patrol can generate standby
             # Clear role requirements if switching from patrol to guard
             PostRoleRequirement.query.filter_by(post_id=post.id).delete()
 

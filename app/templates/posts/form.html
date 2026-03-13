@@ -53,6 +53,18 @@
         </div>
     </div>
 
+    <!-- Standby toggle: visible for patrol posts -->
+    <div id="standby-field" style="display:none;" class="form-group">
+        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+            <input type="checkbox" name="generates_standby" value="1"
+                   {{ 'checked' if post and post.generates_standby else '' }}>
+            שכפול אוטומטי לכוננות
+        </label>
+        <p class="subtitle" style="font-size:0.8rem; margin-top:0.25rem; color:#6b7280;">
+            לאחר כל משמרת סיור תיווצר משמרת כוננות באותו אורך עם אותם חיילים.
+        </p>
+    </div>
+
     <h3>הגדרות משמרות</h3>
     <div class="form-row">
         <div class="form-group">
@@ -84,6 +96,7 @@ function toggleRoleFields() {
     const type = document.getElementById('post_type').value;
     document.getElementById('guard-fields').style.display = type === 'guard' ? '' : 'none';
     document.getElementById('patrol-fields').style.display = type === 'patrol' ? '' : 'none';
+    document.getElementById('standby-field').style.display = type === 'patrol' ? '' : 'none';
 }
 document.addEventListener('DOMContentLoaded', toggleRoleFields);
 </script>
