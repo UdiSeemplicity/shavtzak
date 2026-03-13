@@ -153,6 +153,14 @@ function hideAssignModal() {
     document.getElementById('assign-modal').style.display = 'none';
 }
 
+function showGenerateModal() {
+    document.getElementById('generate-modal').style.display = 'flex';
+}
+
+function hideGenerateModal() {
+    document.getElementById('generate-modal').style.display = 'none';
+}
+
 async function bulkChangeTimes() {
     const ids = getSelectedIds();
     const startTime = document.getElementById('bulk-start-time').value;

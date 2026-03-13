@@ -1248,6 +1248,12 @@ a:hover {
     color: #1d4ed8;
 }
 
+.checkbox-label.disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    text-decoration: line-through;
+}
+
 .select-all-days {
     font-size: 0.8rem;
     margin-top: 0.4rem;

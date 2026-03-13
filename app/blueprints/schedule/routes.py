@@ -126,11 +126,19 @@ def generate():
     week_param = request.form.get('week_start')
     week_start = date.fromisoformat(week_param)
 
+    # Optional filters
+    post_id_raw = request.form.get('post_id', '')
+    post_id = int(post_id_raw) if post_id_raw and post_id_raw != 'all' else None
+
+    selected_dates = request.form.getlist('dates')
+    target_dates = [date.fromisoformat(d) for d in selected_dates] if selected_dates else None
+
     # Auto-backup before generating
     WeekSnapshot.save_snapshot(week_start, 'generate')
 
-    count = generate_week_shifts(week_start)
-    flash(f'נוצרו {count} משמרות לשבוע (גיבוי נשמר)', 'success')
+    count = generate_week_shifts(week_start, post_id=post_id,
+                                 target_dates=target_dates)
+    flash(f'נוצרו {count} משמרות (גיבוי נשמר)', 'success')
     return redirect(url_for('schedule.weekly_view', week=week_start.isoformat()))
 
 

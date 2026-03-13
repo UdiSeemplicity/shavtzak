@@ -4,7 +4,8 @@ from app.models.shift import Shift
 from app.models.post import Post
 
 
-def generate_week_shifts(week_start: date) -> int:
+def generate_week_shifts(week_start: date, post_id: int = None,
+                         target_dates: list = None) -> int:
     """Generate shifts for a week based on each post's duration settings.
 
     For each active post, creates consecutive shifts of
@@ -12,12 +13,23 @@ def generate_week_shifts(week_start: date) -> int:
     covering the full 24-hour cycle, for every day of the week.
 
     Skips shifts that already exist (same post, date, start_time).
+    Skips past dates (before today).
     Also generates standby shifts for patrol posts.
+
+    Args:
+        week_start: The Sunday that starts the week.
+        post_id: If set, only generate for this post.
+        target_dates: If set, only generate for these dates.
 
     Returns the number of NEW shifts created.
     """
+    today = date.today()
     week_end = week_start + timedelta(days=7)
-    posts = Post.query.filter_by(is_active=True).all()
+
+    if post_id:
+        posts = Post.query.filter_by(id=post_id, is_active=True).all()
+    else:
+        posts = Post.query.filter_by(is_active=True).all()
     count = 0
 
     for post in posts:
@@ -31,6 +43,14 @@ def generate_week_shifts(week_start: date) -> int:
 
         for day_offset in range(7):
             shift_date = week_start + timedelta(days=day_offset)
+
+            # Skip past dates
+            if shift_date < today:
+                continue
+
+            # Skip dates not in target list
+            if target_dates and shift_date not in target_dates:
+                continue
 
             # Generate consecutive shifts to fill 24 hours
             current_start = datetime.combine(shift_date, cycle_start)
@@ -68,13 +88,15 @@ def generate_week_shifts(week_start: date) -> int:
     db.session.flush()
 
     # Generate standby shifts for patrol posts
-    standby_count = _generate_standby_shifts(week_start, week_end)
+    standby_count = _generate_standby_shifts(week_start, week_end,
+                                             target_dates=target_dates)
 
     db.session.commit()
     return count + standby_count
 
 
-def _generate_standby_shifts(week_start: date, week_end: date) -> int:
+def _generate_standby_shifts(week_start: date, week_end: date,
+                             target_dates: list = None) -> int:
     """Generate standby shifts: after each patrol, same soldiers go on כיתת כוננות.
 
     For each patrol shift, creates a standby shift of the same duration
@@ -110,6 +132,10 @@ def _generate_standby_shifts(week_start: date, week_end: date) -> int:
             duration = patrol.end_time - patrol.start_time
             standby_start = patrol.end_time
             standby_end = standby_start + duration
+
+            # Skip if patrol date not in target dates
+            if target_dates and patrol.date not in target_dates:
+                continue
 
             # Skip if standby already exists for this slot
             existing = Shift.query.filter_by(
