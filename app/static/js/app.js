@@ -107,6 +107,27 @@ function deselectAll() {
         var block = cb.closest('.shift-block') || cb.closest('.mobile-shift-block');
         if (block) block.classList.remove('selected');
     });
+    // Uncheck all "select all" checkboxes
+    document.querySelectorAll('.select-all-post input[type="checkbox"]').forEach(cb => cb.checked = false);
+    updateBulkToolbar();
+}
+
+function togglePostSelection(postId, masterCheckbox) {
+    var checked = masterCheckbox.checked;
+    document.querySelectorAll('.shift-checkbox[data-post-id="' + postId + '"]').forEach(function(cb) {
+        if (cb.checked !== checked) {
+            cb.checked = checked;
+            var id = parseInt(cb.value);
+            var block = cb.closest('.shift-block') || cb.closest('.mobile-shift-block');
+            if (checked) {
+                selectedShifts.add(id);
+                if (block) block.classList.add('selected');
+            } else {
+                selectedShifts.delete(id);
+                if (block) block.classList.remove('selected');
+            }
+        }
+    });
     updateBulkToolbar();
 }
 

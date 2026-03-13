@@ -552,6 +552,22 @@ a:hover {
     color: #6b7280;
 }
 
+.select-all-post {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.7rem;
+    color: #3b82f6;
+    cursor: pointer;
+    margin-top: 0.25rem;
+}
+.select-all-post input { cursor: pointer; }
+
+.mobile-select-all {
+    margin-right: auto;
+    font-size: 0.7rem;
+}
+
 .shift-cell {
     padding: 0.3rem;
     border: 1px solid #e5e7eb;

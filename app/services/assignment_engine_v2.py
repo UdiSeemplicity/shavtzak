@@ -213,6 +213,14 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
     unassigned_shifts = []
 
     for shift, role_slots in shifts_needing_assignment:
+        # Hard cap: re-check current count before processing
+        max_capacity = shift.post.total_soldiers_required if shift.post else 1
+        current = ShiftAssignment.query.filter_by(
+            shift_id=shift.id, status='assigned'
+        ).count()
+        if current >= max_capacity:
+            continue
+
         for role_key, count in role_slots:
             # Determine acceptable roles for this slot
             if role_key is not None:
@@ -221,6 +229,13 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                 acceptable_roles = None  # any role
 
             for _ in range(count):
+                # Re-check capacity each iteration to prevent overfill
+                current_now = ShiftAssignment.query.filter_by(
+                    shift_id=shift.id, status='assigned'
+                ).count()
+                if current_now >= max_capacity:
+                    break
+
                 post_name = shift.post.name if shift.post else ''
 
                 def _find_candidates(roles_filter, skip_driver_reservation=False):
