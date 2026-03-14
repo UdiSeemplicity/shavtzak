@@ -11,6 +11,7 @@ from app.models.snapshot import WeekSnapshot
 from app.services.schedule_generator import generate_week_shifts
 from app.services.assignment_engine import assign_week
 from app.models.mahlaka_config import get_config
+from app.services.audit import log_action
 from flask_login import current_user
 from datetime import date, datetime, time, timedelta
 from collections import defaultdict
@@ -138,6 +139,8 @@ def generate():
 
     count = generate_week_shifts(week_start, post_id=post_id,
                                  target_dates=target_dates)
+    log_action('schedule.generate', 'schedule', None,
+               f'יצירת {count} משמרות לשבוע {week_start.isoformat()}')
     flash(f'נוצרו {count} משמרות (גיבוי נשמר)', 'success')
     return redirect(url_for('schedule.weekly_view', week=week_start.isoformat()))
 
@@ -169,6 +172,8 @@ def auto_assign():
     result = assign_week(week_start, date_from=date_from, date_to=date_to,
                          post_ids=post_ids, time_from=time_from, time_to=time_to,
                          mahlaka_id=current_user.mahlaka_id, algorithm='v2')
+    log_action('schedule.auto_assign', 'schedule', None,
+               f'שיבוץ אוטומטי לשבוע {week_start.isoformat()}: {result.assigned_count} שובצו, {result.unassigned_count} לא שובצו')
     flash(f'טיוטת שיבוץ: {result.assigned_count} שובצו, {result.unassigned_count} לא שובצו — ממתין לאישור', 'info')
     return redirect(url_for('schedule.weekly_view', week=week_start.isoformat()))
 
@@ -203,6 +208,8 @@ def clear_week():
         ShiftAssignment.query.filter_by(shift_id=shift.id).delete()
         db.session.delete(shift)
 
+    log_action('schedule.clear', 'schedule', None,
+               f'מחיקת {count} משמרות מהשבוע {week_start.isoformat()}')
     db.session.commit()
     flash(f'נמחקו {count} משמרות מהשבוע (גיבוי נשמר)', 'success')
     return redirect(url_for('schedule.weekly_view', week=week_start.isoformat()))
@@ -218,6 +225,8 @@ def restore():
         return redirect(url_for('schedule.weekly_view'))
 
     count = WeekSnapshot.restore_snapshot(snapshot_id)
+    log_action('schedule.restore', 'schedule', snapshot_id,
+               f'שחזור {count} משמרות מגיבוי')
     flash(f'שוחזרו {count} משמרות מגיבוי', 'success')
     return redirect(url_for('schedule.weekly_view', week=snapshot.week_start.isoformat()))
 
@@ -229,6 +238,8 @@ def approve_draft():
     snapshot_id = request.form.get('snapshot_id', type=int)
     snapshot = WeekSnapshot.query.get_or_404(snapshot_id)
     snapshot.pending_approval = False
+    log_action('schedule.approve', 'schedule', snapshot_id,
+               f'אישור שיבוץ לשבוע {snapshot.week_start.isoformat()}')
     db.session.commit()
     flash('השיבוץ אושר ופורסם', 'success')
     return redirect(url_for('schedule.weekly_view', week=snapshot.week_start.isoformat()))
@@ -243,6 +254,8 @@ def reject_draft():
     week_iso = snapshot.week_start.isoformat()
     WeekSnapshot.restore_snapshot(snapshot.id)
     snapshot.pending_approval = False
+    log_action('schedule.reject', 'schedule', snapshot_id,
+               f'דחיית שיבוץ לשבוע {snapshot.week_start.isoformat()}')
     db.session.commit()
     flash('השיבוץ נדחה — השבוע שוחזר למצב הקודם', 'warning')
     return redirect(url_for('schedule.weekly_view', week=week_iso))

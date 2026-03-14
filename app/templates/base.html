@@ -28,6 +28,7 @@
             {% endif %}
             {% if current_user.is_authenticated and current_user.is_admin %}
             <li><a href="{{ url_for('mahlakas.list_mahlakas') }}" {% if request.endpoint == 'mahlakas.list_mahlakas' %}class="active"{% endif %}>מחלקה</a></li>
+            <li><a href="{{ url_for('audit.list_audit') }}" {% if request.blueprint == 'audit' %}class="active"{% endif %}>יומן</a></li>
             {% endif %}
             {% if current_user.is_authenticated %}
             <li><a href="{{ url_for('analytics.overview') }}" {% if request.blueprint == 'analytics' %}class="active"{% endif %}>אנליטיקה</a></li>

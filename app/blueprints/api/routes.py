@@ -16,6 +16,7 @@ from app.services.assignment_engine_v2 import (
     _has_overlap, _get_rest_hours, _DEFAULT_MIN_REST, _DEFAULT_FALLBACK_REST,
 )
 from app.models.mahlaka_config import get_config
+from app.services.audit import log_action
 from datetime import datetime, timedelta, date as date_type, time as time_type
 
 
@@ -42,6 +43,9 @@ def list_soldiers():
 def toggle_availability(soldier_id):
     soldier = Soldier.query.get_or_404(soldier_id)
     soldier.is_available = not soldier.is_available
+    status = 'זמין' if soldier.is_available else 'לא זמין'
+    log_action('soldier.availability', 'soldier', soldier.id,
+               f'{soldier.full_name}: {status}')
     db.session.commit()
     return jsonify({'id': soldier.id, 'is_available': soldier.is_available})
 
@@ -76,6 +80,9 @@ def toggle_at_home(soldier_id):
         db.session.add(leave)
         soldier.is_at_home = True
 
+    status = 'בבית' if soldier.is_at_home else 'בבסיס'
+    log_action('soldier.at_home', 'soldier', soldier.id,
+               f'{soldier.full_name}: {status}')
     db.session.commit()
     return jsonify({'id': soldier.id, 'is_at_home': soldier.is_at_home})
 
@@ -135,6 +142,9 @@ def create_assignment():
         assigned_by='manual',
     )
     db.session.add(assignment)
+    soldier = Soldier.query.get(data['soldier_id'])
+    log_action('assignment.create', 'assignment', None,
+               f'שיבוץ ידני: {soldier.full_name if soldier else data["soldier_id"]} למשמרת {shift.post.name} {shift.start_time.strftime("%d/%m %H:%M")}')
     db.session.commit()
     return jsonify({'id': assignment.id, 'status': 'assigned'}), 201
 
@@ -143,6 +153,10 @@ def create_assignment():
 @admin_required
 def delete_assignment(assignment_id):
     assignment = ShiftAssignment.query.get_or_404(assignment_id)
+    soldier = Soldier.query.get(assignment.soldier_id)
+    shift = Shift.query.get(assignment.shift_id)
+    log_action('assignment.delete', 'assignment', assignment_id,
+               f'הסרת שיבוץ: {soldier.full_name if soldier else "?"} מ{shift.post.name if shift else "?"} {shift.start_time.strftime("%d/%m %H:%M") if shift else ""}')
     db.session.delete(assignment)
     db.session.commit()
     return jsonify({'status': 'deleted'})
@@ -154,7 +168,11 @@ def swap_assignments():
     data = request.get_json()
     a1 = ShiftAssignment.query.get_or_404(data['assignment_id_1'])
     a2 = ShiftAssignment.query.get_or_404(data['assignment_id_2'])
+    s1 = Soldier.query.get(a1.soldier_id)
+    s2 = Soldier.query.get(a2.soldier_id)
     a1.soldier_id, a2.soldier_id = a2.soldier_id, a1.soldier_id
+    log_action('assignment.swap', 'assignment', None,
+               f'החלפת שיבוצים: {s1.full_name if s1 else "?"} ↔ {s2.full_name if s2 else "?"}')
     db.session.commit()
     return jsonify({'status': 'swapped'})
 
@@ -164,6 +182,9 @@ def swap_assignments():
 def toggle_lock(shift_id):
     shift = Shift.query.get_or_404(shift_id)
     shift.is_locked = not shift.is_locked
+    status = 'נעולה' if shift.is_locked else 'פתוחה'
+    log_action('shift.lock', 'shift', shift.id,
+               f'משמרת {shift.post.name} {shift.start_time.strftime("%d/%m %H:%M")}: {status}')
     db.session.commit()
     return jsonify({'id': shift.id, 'is_locked': shift.is_locked})
 
@@ -195,6 +216,8 @@ def sync_standby(shift_id):
         db.session.add(assignment)
         count += 1
 
+    log_action('shift.sync_standby', 'shift', standby.id,
+               f'סנכרון כוננות: {count} שיבוצים הועתקו')
     db.session.commit()
     return jsonify({'status': 'synced', 'assignments_copied': count})
 
@@ -222,6 +245,7 @@ def bulk_delete_shifts():
     Shift.query.filter(Shift.source_shift_id.in_(all_ids)).update(
         {Shift.source_shift_id: None}, synchronize_session=False)
     count = Shift.query.filter(Shift.id.in_(all_ids)).delete(synchronize_session=False)
+    log_action('shift.bulk_delete', 'shift', None, f'מחיקת {count} משמרות')
     db.session.commit()
     return jsonify({'deleted': count})
 
@@ -238,6 +262,8 @@ def bulk_lock_shifts():
 
     count = Shift.query.filter(Shift.id.in_(shift_ids)).update(
         {Shift.is_locked: is_locked}, synchronize_session=False)
+    status = 'נעילת' if is_locked else 'שחרור'
+    log_action('shift.bulk_lock', 'shift', None, f'{status} {count} משמרות')
     db.session.commit()
     return jsonify({'updated': count, 'is_locked': is_locked})
 
@@ -270,6 +296,8 @@ def bulk_change_times():
         shift.date = shift.start_time.date()
         count += 1
 
+    log_action('shift.bulk_times', 'shift', None,
+               f'שינוי שעות {count} משמרות: {start_str}-{end_str}')
     db.session.commit()
     return jsonify({'updated': count})
 
@@ -286,6 +314,8 @@ def bulk_clear_assignments():
     count = ShiftAssignment.query.filter(
         ShiftAssignment.shift_id.in_(shift_ids)
     ).delete(synchronize_session=False)
+    log_action('assignment.bulk_clear', 'assignment', None,
+               f'ניקוי שיבוצים מ-{len(shift_ids)} משמרות ({count} שיבוצים)')
     db.session.commit()
     return jsonify({'deleted': count})
 
@@ -335,6 +365,8 @@ def bulk_send_home():
         )
         total_removed += removed
 
+    log_action('soldier.bulk_send_home', 'soldier', None,
+               f'שליחה הביתה: {sent_count} חיילים, {total_removed} שיבוצים הוסרו')
     db.session.commit()
     return jsonify({
         'sent_home': sent_count,
@@ -371,6 +403,8 @@ def bulk_return_to_base():
         soldier.is_at_home = False
         returned_count += 1
 
+    log_action('soldier.bulk_return', 'soldier', None,
+               f'החזרה לבסיס: {returned_count} חיילים')
     db.session.commit()
     return jsonify({'returned': returned_count})
 

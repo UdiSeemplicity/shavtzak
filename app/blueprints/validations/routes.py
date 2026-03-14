@@ -12,6 +12,7 @@ from app.models.post import (
 from app.models.role import Role, get_role_labels, get_roles_list, get_role_map
 from app.models.mahlaka_config import get_config, DEFAULTS
 from app.auth_utils import admin_required
+from app.services.audit import log_action
 from datetime import datetime, date, timedelta
 from collections import Counter
 
@@ -363,6 +364,7 @@ def save_settings():
     cfg.tiebreaker_max = float(request.form.get('tiebreaker_max', 0.5))
     cfg.concentration_threshold = int(request.form.get('concentration_threshold', 85))
     cfg.imbalance_threshold = int(request.form.get('imbalance_threshold', 3))
+    log_action('config.save', 'config', None, 'עדכון הגדרות שיבוץ')
     db.session.commit()
     flash('הגדרות שיבוץ עודכנו בהצלחה', 'success')
     return redirect(url_for('validations.index'))
@@ -375,6 +377,7 @@ def reset_settings():
     cfg = get_config(current_user.mahlaka_id)
     for key, default_val in DEFAULTS.items():
         setattr(cfg, key, default_val)
+    log_action('config.reset', 'config', None, 'איפוס הגדרות שיבוץ לברירת מחדל')
     db.session.commit()
     flash('הגדרות שיבוץ אופסו לברירת מחדל', 'success')
     return redirect(url_for('validations.index'))
@@ -405,6 +408,7 @@ def add_role():
         mahlaka_id=current_user.mahlaka_id,
     )
     db.session.add(role)
+    log_action('role.add', 'role', None, f'תפקיד חדש: {label} ({key})')
     db.session.commit()
     flash(f'תפקיד "{label}" נוסף בהצלחה', 'success')
     return redirect(url_for('validations.index'))
@@ -423,6 +427,7 @@ def delete_role(role_id):
         return redirect(url_for('validations.index'))
 
     label = role.label
+    log_action('role.delete', 'role', role_id, f'מחיקת תפקיד: {label}')
     db.session.delete(role)
     db.session.commit()
     flash(f'תפקיד "{label}" נמחק', 'success')

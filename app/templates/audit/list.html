@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}יומן פעולות - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>יומן פעולות</h1>
+</div>
+
+{% if entries %}
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>תאריך</th>
+            <th>משתמש</th>
+            <th>פעולה</th>
+            <th>פרטים</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for entry in entries %}
+        <tr>
+            <td style="white-space:nowrap;">{{ entry.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+            <td>{{ entry.user.display_name if entry.user else '—' }}</td>
+            <td>{{ entry.action }}</td>
+            <td>{{ entry.details }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+{% if pagination.pages > 1 %}
+<div style="display:flex; justify-content:center; gap:0.5rem; margin-top:1rem;">
+    {% if pagination.has_prev %}
+    <a href="{{ url_for('audit.list_audit', page=pagination.prev_num) }}" class="btn btn-sm">הקודם</a>
+    {% endif %}
+    <span style="padding:0.25rem 0.5rem;">עמוד {{ pagination.page }} מתוך {{ pagination.pages }}</span>
+    {% if pagination.has_next %}
+    <a href="{{ url_for('audit.list_audit', page=pagination.next_num) }}" class="btn btn-sm">הבא</a>
+    {% endif %}
+</div>
+{% endif %}
+
+{% else %}
+<p style="color:#888; text-align:center; margin-top:2rem;">אין פעולות ביומן</p>
+{% endif %}
+{% endblock %}

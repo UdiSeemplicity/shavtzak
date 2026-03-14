@@ -7,6 +7,7 @@ from app.models.mahlaka import Mahlaka
 from app.models.user import User
 from app.models.soldier import Soldier
 from app.services.invitation import generate_invitation_token
+from app.services.audit import log_action
 
 
 @mahlakas_bp.before_request
@@ -72,6 +73,8 @@ def invite_user():
         db.session.flush()
 
         soldier.user_id = user.id
+        log_action('user.invite', 'user', user.id,
+                   f'הזמנת {soldier.full_name} (משתמש: {username})')
         db.session.commit()
 
         # Generate invitation link
@@ -95,6 +98,8 @@ def resend_invitation(user_id):
 
     soldier = user.soldier
     user.invited_at = datetime.now(timezone.utc)
+    log_action('user.resend', 'user', user.id,
+               f'שליחה חוזרת של הזמנה ל{user.display_name}')
     db.session.commit()
 
     token = generate_invitation_token(user.id)
@@ -128,6 +133,8 @@ def link_soldier(user_id):
         return redirect(url_for('mahlakas.list_mahlakas'))
 
     soldier.user_id = user.id
+    log_action('user.link_soldier', 'user', user.id,
+               f'קישור {soldier.full_name} למשתמש {user.username}')
     db.session.commit()
     flash(f'החייל {soldier.full_name} קושר למשתמש {user.username}', 'success')
     return redirect(url_for('mahlakas.list_mahlakas'))
@@ -144,6 +151,8 @@ def unlink_soldier(user_id):
 
     soldier_name = user.soldier.full_name
     user.soldier.user_id = None
+    log_action('user.unlink_soldier', 'user', user.id,
+               f'ניתוק {soldier_name} מהמשתמש {user.username}')
     db.session.commit()
     flash(f'החייל {soldier_name} נותק מהמשתמש {user.username}', 'success')
     return redirect(url_for('mahlakas.list_mahlakas'))
@@ -162,6 +171,7 @@ def delete_user(user_id):
         user.soldier.user_id = None
 
     username = user.username
+    log_action('user.delete', 'user', user.id, f'מחיקת משתמש: {username}')
     db.session.delete(user)
     db.session.commit()
     flash(f'משתמש "{username}" נמחק', 'success')

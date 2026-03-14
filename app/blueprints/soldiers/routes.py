@@ -8,6 +8,7 @@ from app.models.shift import Shift
 from app.models.post import Post
 from app.models.role import get_role_labels, get_roles_list
 from app.services.assignment_engine import remove_conflicting_assignments
+from app.services.audit import log_action
 from datetime import datetime, date, timedelta, time
 
 
@@ -60,6 +61,8 @@ def new_soldier():
             restricted_to_post_id=int(restricted) if restricted else None,
         )
         db.session.add(soldier)
+        db.session.flush()
+        log_action('soldier.create', 'soldier', soldier.id, f'חייל חדש: {soldier.full_name}')
         db.session.commit()
         flash('החייל נוסף בהצלחה', 'success')
         return redirect(url_for('soldiers.list_soldiers'))
@@ -121,6 +124,7 @@ def edit_soldier(soldier_id):
         soldier.role = request.form.get('role', 'soldier')
         soldier.notes = request.form.get('notes', '')
         soldier.restricted_to_post_id = int(restricted) if restricted else None
+        log_action('soldier.edit', 'soldier', soldier.id, f'עריכת חייל: {soldier.full_name}')
         db.session.commit()
         flash('פרטי החייל עודכנו', 'success')
         return redirect(url_for('soldiers.detail', soldier_id=soldier.id))
@@ -141,6 +145,7 @@ def delete_soldier(soldier_id):
     for assignment in all_assignments:
         db.session.delete(assignment)
 
+    log_action('soldier.delete', 'soldier', soldier.id, f'הסרת חייל: {soldier.full_name}')
     db.session.commit()
     flash(f'החייל הוסר ו-{len(all_assignments)} שיבוצים בוטלו', 'success')
     return redirect(url_for('soldiers.list_soldiers'))
@@ -174,6 +179,8 @@ def quick_block(soldier_id):
         is_recurring=False,
     )
     db.session.add(constraint)
+    log_action('soldier.block', 'soldier', soldier.id,
+               f'חסימת {soldier.full_name}: {start_time.strftime("%d/%m %H:%M")} - {end_time.strftime("%d/%m %H:%M")}')
     db.session.commit()
 
     # Auto-remove from conflicting shifts
@@ -208,6 +215,8 @@ def add_constraint(soldier_id):
         day_of_week=int(request.form['day_of_week']) if request.form.get('day_of_week') else None,
     )
     db.session.add(constraint)
+    log_action('soldier.constraint_add', 'soldier', soldier.id,
+               f'אילוץ חדש ל{soldier.full_name}')
     db.session.commit()
 
     msg = 'האילוץ נוסף'
@@ -251,6 +260,9 @@ def add_constraint(soldier_id):
 @soldiers_bp.route('/<int:soldier_id>/constraints/<int:constraint_id>/delete', methods=['POST'])
 def delete_constraint(soldier_id, constraint_id):
     constraint = SoldierConstraint.query.get_or_404(constraint_id)
+    soldier = Soldier.query.get_or_404(soldier_id)
+    log_action('soldier.constraint_delete', 'soldier', soldier_id,
+               f'הסרת אילוץ מ{soldier.full_name}')
     db.session.delete(constraint)
     db.session.commit()
     flash('האילוץ הוסר', 'success')
@@ -288,6 +300,8 @@ def add_home_leave(soldier_id):
 
     # Update is_at_home flag
     refresh_is_at_home(soldier)
+    log_action('soldier.home_leave', 'soldier', soldier.id,
+               f'{soldier.full_name} נשלח הביתה: {start_time.strftime("%d/%m")} - {end_time.strftime("%d/%m")}')
     db.session.commit()
 
     # Auto-remove conflicting shift assignments
@@ -309,6 +323,8 @@ def delete_home_leave(soldier_id, leave_id):
     """Delete a home leave and return soldier to base."""
     leave = SoldierHomeLeave.query.get_or_404(leave_id)
     soldier = Soldier.query.get_or_404(soldier_id)
+    log_action('soldier.home_leave_delete', 'soldier', soldier_id,
+               f'{soldier.full_name} חזר לבסיס')
     db.session.delete(leave)
 
     # Update is_at_home flag
@@ -345,6 +361,8 @@ def edit_home_leave(soldier_id, leave_id):
 
     # Update is_at_home flag
     refresh_is_at_home(soldier)
+    log_action('soldier.home_leave_edit', 'soldier', soldier_id,
+               f'עדכון יציאה הביתה של {soldier.full_name}')
     db.session.commit()
 
     flash('היציאה הביתה עודכנה', 'success')

@@ -61,8 +61,9 @@ def init_tenant_listeners(db):
     from app.models.soldier import Soldier
     from app.models.post import Post
     from app.models.snapshot import WeekSnapshot, DbSnapshot
+    from app.models.audit_log import AuditLog
 
-    for model in [User, Soldier, Post, WeekSnapshot, DbSnapshot]:
+    for model in [User, Soldier, Post, WeekSnapshot, DbSnapshot, AuditLog]:
         _register_tenant_model(model)
 
     @event.listens_for(Session, "do_orm_execute")

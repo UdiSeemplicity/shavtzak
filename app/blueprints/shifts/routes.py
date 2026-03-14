@@ -5,6 +5,7 @@ from app.extensions import db
 from app.models.shift import ShiftTemplate, Shift
 from app.models.post import Post, REQUIREMENT_ROLE_LABELS
 from app.models.role import get_role_labels
+from app.services.audit import log_action
 from datetime import time
 
 
@@ -48,6 +49,9 @@ def new_template():
         )
         db.session.add(template)
 
+    post = Post.query.get(post_id)
+    log_action('template.create', 'shift_template', None,
+               f'נוספו {len(days)} תבניות לעמדה {post.name if post else post_id}')
     db.session.commit()
     flash(f'נוספו {len(days)} תבניות משמרת', 'success')
     return redirect(url_for('shifts.list_templates'))
@@ -57,6 +61,8 @@ def new_template():
 def delete_template(template_id):
     template = ShiftTemplate.query.get_or_404(template_id)
     template.is_active = False
+    log_action('template.delete', 'shift_template', template.id,
+               f'הסרת תבנית של {template.post.name}')
     db.session.commit()
     flash('תבנית משמרת הוסרה', 'success')
     return redirect(url_for('shifts.list_templates'))
@@ -79,11 +85,15 @@ def edit_template(template_id):
         for t in templates:
             t.start_hour = start_hour
             t.end_hour = end_hour
+        log_action('template.edit', 'shift_template', template.id,
+                   f'עדכון {len(templates)} תבניות של {template.post.name}')
         db.session.commit()
         flash(f'עודכנו {len(templates)} תבניות של {template.post.name}', 'success')
     else:
         template.start_hour = start_hour
         template.end_hour = end_hour
+        log_action('template.edit', 'shift_template', template.id,
+                   f'עדכון תבנית של {template.post.name}')
         db.session.commit()
         flash('תבנית עודכנה', 'success')
 

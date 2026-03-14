@@ -6,6 +6,7 @@ from app.models.post import Post, PostRoleRequirement, REQUIREMENT_ROLE_LABELS
 from app.models.shift import Shift, ShiftTemplate
 from app.models.assignment import ShiftAssignment
 from app.models.role import get_roles_list
+from app.services.audit import log_action
 from datetime import time
 
 ROLE_KEYS = ('driver', 'commander_officer', 'soldier')
@@ -66,6 +67,7 @@ def new_post():
         if post_type == 'patrol':
             _save_role_requirements(post)
 
+        log_action('post.create', 'post', post.id, f'עמדה חדשה: {post.name}')
         db.session.commit()
         flash('העמדה נוספה בהצלחה', 'success')
         return redirect(url_for('posts.list_posts'))
@@ -93,6 +95,7 @@ def edit_post(post_id):
             # Clear role requirements if switching from patrol to guard
             PostRoleRequirement.query.filter_by(post_id=post.id).delete()
 
+        log_action('post.edit', 'post', post.id, f'עריכת עמדה: {post.name}')
         db.session.commit()
         flash('העמדה עודכנה', 'success')
         return redirect(url_for('posts.list_posts'))
@@ -123,6 +126,7 @@ def delete_post(post_id):
     # Deactivate all templates for this post
     ShiftTemplate.query.filter_by(post_id=post_id).update({'is_active': False})
 
+    log_action('post.delete', 'post', post.id, f'הסרת עמדה: {post.name}')
     db.session.commit()
     flash(f'העמדה הוסרה, {len(shifts)} משמרות ו-{len(assignments)} שיבוצים בוטלו', 'success')
     return redirect(url_for('posts.list_posts'))
