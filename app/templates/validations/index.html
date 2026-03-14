@@ -146,6 +146,20 @@
                     <small style="color:#6b7280;">(מבטיח לכל משמרת לפחות חייל אחד)</small>
                 </label>
             </div>
+            <div class="form-row" style="gap:1.5rem; flex-wrap:wrap; margin-top:1rem;">
+                <div class="form-group" style="margin-bottom:0; min-width:140px;">
+                    <label for="night_start_hour">תחילת לילה (שעה)</label>
+                    <input type="number" id="night_start_hour" name="night_start_hour"
+                           min="0" max="23" value="{{ config.night_start_hour }}" style="width:80px;">
+                    <small style="color:#6b7280;">ברירת מחדל: 23</small>
+                </div>
+                <div class="form-group" style="margin-bottom:0; min-width:140px;">
+                    <label for="night_end_hour">סוף לילה (שעה)</label>
+                    <input type="number" id="night_end_hour" name="night_end_hour"
+                           min="0" max="23" value="{{ config.night_end_hour }}" style="width:80px;">
+                    <small style="color:#6b7280;">ברירת מחדל: 5 (= עד 04:59)</small>
+                </div>
+            </div>
             <div class="form-row" style="margin-top:1rem;">
                 <label style="display:flex; align-items:center; gap:0.5rem;">
                     🗑️ איש קשר לתלונות מענות:

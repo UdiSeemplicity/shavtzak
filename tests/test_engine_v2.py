@@ -11,7 +11,10 @@ from app.models.soldier import Soldier, SoldierConstraint, SoldierHomeLeave
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
 from app.models.mahlaka_config import get_config
-from app.services.assignment_engine_v2 import assign_week_v2, _has_overlap, _get_rest_hours
+from app.services.assignment_engine_v2 import (
+    assign_week_v2, _has_overlap, _get_rest_hours,
+    _is_night_hour, _night_date_for, _had_previous_night,
+)
 from tests.conftest import (
     make_soldier, make_guard_post, make_patrol_post,
     make_shift, make_assignment, next_sunday,
@@ -57,6 +60,149 @@ class TestHelpers:
             start_time = datetime(2025, 1, 1, 14, 0)
         result = _get_rest_hours(1, FakeShift(), {1: datetime(2025, 1, 1, 10, 0)})
         assert result == 4.0
+
+
+# ── Night shift helpers (unit tests) ─────────────────────────
+
+class TestIsNightHour:
+    """Unit tests for _is_night_hour — wrap-around and same-day ranges."""
+
+    def test_midnight_wrap_before_midnight(self):
+        # 23:00-05:00 range, hour=23 → night
+        assert _is_night_hour(23, 23, 5) is True
+
+    def test_midnight_wrap_after_midnight(self):
+        # 23:00-05:00 range, hour=2 → night
+        assert _is_night_hour(2, 23, 5) is True
+
+    def test_midnight_wrap_boundary_end_excluded(self):
+        # 23:00-05:00 range, hour=5 → NOT night (end is exclusive)
+        assert _is_night_hour(5, 23, 5) is False
+
+    def test_midnight_wrap_daytime(self):
+        # 23:00-05:00 range, hour=12 → NOT night
+        assert _is_night_hour(12, 23, 5) is False
+
+    def test_midnight_wrap_evening(self):
+        # 23:00-05:00 range, hour=22 → NOT night
+        assert _is_night_hour(22, 23, 5) is False
+
+    def test_same_day_range_inside(self):
+        # 0:00-06:00 range, hour=3 → night
+        assert _is_night_hour(3, 0, 6) is True
+
+    def test_same_day_range_outside(self):
+        # 0:00-06:00 range, hour=10 → NOT night
+        assert _is_night_hour(10, 0, 6) is False
+
+    def test_same_day_range_boundary_start(self):
+        # 0:00-06:00 range, hour=0 → night
+        assert _is_night_hour(0, 0, 6) is True
+
+    def test_same_day_range_boundary_end_excluded(self):
+        # 0:00-06:00 range, hour=6 → NOT night
+        assert _is_night_hour(6, 0, 6) is False
+
+    def test_custom_range_22_to_6(self):
+        # 22:00-06:00 range
+        assert _is_night_hour(22, 22, 6) is True
+        assert _is_night_hour(0, 22, 6) is True
+        assert _is_night_hour(5, 22, 6) is True
+        assert _is_night_hour(6, 22, 6) is False
+        assert _is_night_hour(21, 22, 6) is False
+
+
+class TestNightDateFor:
+    """Unit tests for _night_date_for — normalizing shift start to a night date."""
+
+    def test_before_midnight_belongs_to_same_date(self):
+        # 23:00 on Monday → Monday night
+        dt = datetime(2026, 3, 16, 23, 0)  # Monday
+        assert _night_date_for(dt, 23) == date(2026, 3, 16)
+
+    def test_after_midnight_belongs_to_previous_date(self):
+        # 02:00 on Tuesday → Monday night
+        dt = datetime(2026, 3, 17, 2, 0)  # Tuesday
+        assert _night_date_for(dt, 23) == date(2026, 3, 16)
+
+    def test_midnight_belongs_to_previous_date(self):
+        # 00:00 on Tuesday → Monday night
+        dt = datetime(2026, 3, 17, 0, 0)  # Tuesday
+        assert _night_date_for(dt, 23) == date(2026, 3, 16)
+
+    def test_custom_night_start_22(self):
+        # night_start=22: 22:00 on Monday → Monday night
+        dt = datetime(2026, 3, 16, 22, 0)
+        assert _night_date_for(dt, 22) == date(2026, 3, 16)
+
+    def test_custom_night_start_22_after_midnight(self):
+        # night_start=22: 03:00 on Tuesday → Monday night
+        dt = datetime(2026, 3, 17, 3, 0)
+        assert _night_date_for(dt, 22) == date(2026, 3, 16)
+
+
+class TestHadPreviousNight:
+    """Unit tests for _had_previous_night — checking consecutive night detection."""
+
+    def _make_fake_shift(self, start_time):
+        """Create a minimal fake shift for testing."""
+        class FakeShift:
+            pass
+        s = FakeShift()
+        s.start_time = start_time
+        return s
+
+    def test_had_previous_night_true(self):
+        # Soldier had Monday night, now being assigned Tuesday night
+        night_dates = {1: {date(2026, 3, 16)}}  # Monday night
+        shift = self._make_fake_shift(datetime(2026, 3, 17, 23, 0))  # Tuesday 23:00
+        assert _had_previous_night(1, shift, night_dates, 23, 5) is True
+
+    def test_had_previous_night_false(self):
+        # Soldier had Sunday night, now being assigned Tuesday night (gap)
+        night_dates = {1: {date(2026, 3, 15)}}  # Sunday night
+        shift = self._make_fake_shift(datetime(2026, 3, 17, 23, 0))  # Tuesday 23:00
+        assert _had_previous_night(1, shift, night_dates, 23, 5) is False
+
+    def test_day_shift_always_false(self):
+        # Even with previous night, a day shift returns False
+        night_dates = {1: {date(2026, 3, 16)}}  # Monday night
+        shift = self._make_fake_shift(datetime(2026, 3, 17, 10, 0))  # Tuesday 10:00 (day)
+        assert _had_previous_night(1, shift, night_dates, 23, 5) is False
+
+    def test_no_history_returns_false(self):
+        # Soldier has no night history
+        night_dates = {1: set()}
+        shift = self._make_fake_shift(datetime(2026, 3, 17, 23, 0))
+        assert _had_previous_night(1, shift, night_dates, 23, 5) is False
+
+    def test_soldier_not_in_dict_returns_false(self):
+        # Soldier ID not in tracking dict
+        night_dates = {}
+        shift = self._make_fake_shift(datetime(2026, 3, 17, 23, 0))
+        assert _had_previous_night(99, shift, night_dates, 23, 5) is False
+
+    def test_after_midnight_shift_checks_correct_night(self):
+        # Shift at 02:00 Tuesday belongs to Monday night.
+        # Soldier had Sunday night → not consecutive (Monday night is prev, not Sunday)
+        night_dates = {1: {date(2026, 3, 15)}}  # Sunday night
+        shift = self._make_fake_shift(datetime(2026, 3, 17, 2, 0))  # Tuesday 02:00 → Monday night
+        # Previous night for Monday night is Sunday night → True
+        assert _had_previous_night(1, shift, night_dates, 23, 5) is True
+
+    def test_after_midnight_no_previous(self):
+        # Shift at 02:00 Tuesday = Monday night. Previous = Sunday night.
+        # Soldier only has Monday night → not consecutive for this check
+        night_dates = {1: {date(2026, 3, 16)}}  # Monday night
+        shift = self._make_fake_shift(datetime(2026, 3, 17, 2, 0))  # Tuesday 02:00 → Monday night
+        # Previous night = Sunday (3/15) — soldier only has Monday → False
+        assert _had_previous_night(1, shift, night_dates, 23, 5) is False
+
+    def test_custom_night_hours(self):
+        # night_start=22, night_end=6: 22:00 on Monday = night
+        night_dates = {1: {date(2026, 3, 16)}}  # Monday night
+        shift = self._make_fake_shift(datetime(2026, 3, 17, 22, 0))  # Tuesday 22:00
+        assert _had_previous_night(1, shift, night_dates, 22, 6) is True
 
 
 # ── Rule 1: Basic assignment + overlap prevention ────────────
@@ -501,3 +647,107 @@ class TestEdgeCases:
 
             result = assign_week_v2(week, mahlaka_id=mahlaka.id)
             assert result.assigned_count == 0
+
+
+# ── Rule 9: Back-to-back night shift avoidance ──────────────
+
+class TestRule9NightShifts:
+    def test_avoids_consecutive_nights(self, db, mahlaka, app):
+        """With 2 soldiers, the engine should not give both nights to the same one."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, soldiers_required=1,
+                                   shift_duration_hours=4, shift_start_time=time(23, 0))
+            s1 = make_soldier(db, mahlaka, first='Night', last='A')
+            s2 = make_soldier(db, mahlaka, first='Night', last='B')
+            week = _next_week()
+
+            # Night 1: 23:00-03:00 on Sunday
+            shift1 = make_shift(db, post, week, start_hour=23, duration=4)
+            # Night 2: 23:00-03:00 on Monday
+            monday = week + timedelta(days=1)
+            shift2 = make_shift(db, post, monday, start_hour=23, duration=4)
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            a1 = ShiftAssignment.query.filter_by(shift_id=shift1.id).first()
+            a2 = ShiftAssignment.query.filter_by(shift_id=shift2.id).first()
+            assert a1 is not None
+            assert a2 is not None
+            # Different soldiers should be assigned to consecutive nights
+            assert a1.soldier_id != a2.soldier_id
+
+    def test_consecutive_nights_when_no_alternative(self, db, mahlaka, app):
+        """With only 1 soldier, both nights must still be assigned (coverage wins)."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, soldiers_required=1,
+                                   shift_duration_hours=4, shift_start_time=time(23, 0))
+            s1 = make_soldier(db, mahlaka, first='Only', last='Soldier')
+            week = _next_week()
+
+            shift1 = make_shift(db, post, week, start_hour=23, duration=4)
+            monday = week + timedelta(days=1)
+            shift2 = make_shift(db, post, monday, start_hour=23, duration=4)
+            db.session.commit()
+
+            result = assign_week_v2(week, mahlaka_id=mahlaka.id)
+            assert result.assigned_count == 2  # Both must be filled
+
+            a1 = ShiftAssignment.query.filter_by(shift_id=shift1.id).first()
+            a2 = ShiftAssignment.query.filter_by(shift_id=shift2.id).first()
+            assert a1 is not None
+            assert a2 is not None
+            assert a1.soldier_id == s1.id
+            assert a2.soldier_id == s1.id  # Same soldier — no alternative
+
+    def test_day_shift_not_affected(self, db, mahlaka, app):
+        """Day shifts should not trigger the consecutive night blocker."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, soldiers_required=1)
+            s1 = make_soldier(db, mahlaka, first='Day', last='Worker')
+            week = _next_week()
+
+            # Two day shifts on consecutive days — same soldier is fine
+            shift1 = make_shift(db, post, week, start_hour=10, duration=4)
+            monday = week + timedelta(days=1)
+            shift2 = make_shift(db, post, monday, start_hour=10, duration=4)
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            a1 = ShiftAssignment.query.filter_by(shift_id=shift1.id).first()
+            a2 = ShiftAssignment.query.filter_by(shift_id=shift2.id).first()
+            assert a1 is not None
+            assert a2 is not None
+            # Only 1 soldier — both assigned to them, no night blocker triggered
+            assert a1.soldier_id == a2.soldier_id
+
+    def test_configurable_night_hours(self, db, mahlaka, app):
+        """Night hours respect the mahlaka config (night_start_hour, night_end_hour)."""
+        with app.app_context():
+            # Set night to 22:00-06:00 instead of default 23:00-05:00
+            cfg = get_config(mahlaka.id)
+            cfg.night_start_hour = 22
+            cfg.night_end_hour = 6
+            db.session.commit()
+
+            post = make_guard_post(db, mahlaka, soldiers_required=1,
+                                   shift_duration_hours=4, shift_start_time=time(22, 0))
+            s1 = make_soldier(db, mahlaka, first='Config', last='A')
+            s2 = make_soldier(db, mahlaka, first='Config', last='B')
+            week = _next_week()
+
+            # 22:00 shifts — night with custom config
+            shift1 = make_shift(db, post, week, start_hour=22, duration=4)
+            monday = week + timedelta(days=1)
+            shift2 = make_shift(db, post, monday, start_hour=22, duration=4)
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            a1 = ShiftAssignment.query.filter_by(shift_id=shift1.id).first()
+            a2 = ShiftAssignment.query.filter_by(shift_id=shift2.id).first()
+            assert a1 is not None
+            assert a2 is not None
+            # 22:00 is night with custom config → should spread
+            assert a1.soldier_id != a2.soldier_id

@@ -23,6 +23,8 @@ DEFAULTS = {
     'fairness_window_days': 2,
     'enable_driver_reservation': True,
     'enable_minimum_coverage': True,
+    'night_start_hour': 23,
+    'night_end_hour': 5,
     'complaints_contact': 'תמיר קליין',
 }
 
@@ -58,6 +60,8 @@ class MahlakaConfig(db.Model):
     fairness_window_days = db.Column(db.Integer, nullable=False, default=2)
     enable_driver_reservation = db.Column(db.Boolean, nullable=False, default=True)
     enable_minimum_coverage = db.Column(db.Boolean, nullable=False, default=True)
+    night_start_hour = db.Column(db.Integer, nullable=False, default=23)
+    night_end_hour = db.Column(db.Integer, nullable=False, default=5)
 
     # Validation thresholds
     concentration_threshold = db.Column(db.Integer, nullable=False, default=85)

@@ -10,10 +10,11 @@ Rule 5: Soldier constraints (unavailability).
 Rule 6: Driver reservation (can be toggled on/off).
 Rule 7: Standby counts as rest (configurable).
 Rule 8: Minimum coverage second pass (can be toggled on/off).
+Rule 9: Back-to-back night shift avoidance (configurable night hours).
 """
 
 from datetime import date, time, timedelta, datetime
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Set
 
 from app.extensions import db
 from app.models.soldier import Soldier, SoldierConstraint
@@ -30,6 +31,41 @@ from app.services.assignment_engine import (
 # Fallback defaults when no mahlaka config is available
 _DEFAULT_MIN_REST = 8
 _DEFAULT_FALLBACK_REST = 6
+_DEFAULT_NIGHT_START = 23
+_DEFAULT_NIGHT_END = 5
+
+
+def _is_night_hour(hour: int, night_start: int, night_end: int) -> bool:
+    """Check if an hour falls within night hours (configurable).
+    Handles wrap-around: e.g. night_start=23, night_end=5 means 23:00-04:59."""
+    if night_start > night_end:
+        # Wraps midnight: e.g. 23-5 means hour >= 23 OR hour < 5
+        return hour >= night_start or hour < night_end
+    else:
+        # Same-day range (unusual but supported): e.g. 0-6
+        return night_start <= hour < night_end
+
+
+def _night_date_for(start_time: datetime, night_start: int) -> date:
+    """Normalize a night shift's start time to a 'night date'.
+    A shift starting at 23:00 on Monday belongs to Monday night.
+    A shift starting at 02:00 on Tuesday also belongs to Monday night."""
+    if start_time.hour >= night_start:
+        return start_time.date()
+    else:
+        return start_time.date() - timedelta(days=1)
+
+
+def _had_previous_night(soldier_id: int, shift: Shift,
+                        night_dates: Dict[int, Set[date]],
+                        night_start: int, night_end: int) -> bool:
+    """Check if soldier had a night shift the previous night.
+    Only relevant when the current shift is also a night shift."""
+    if not _is_night_hour(shift.start_time.hour, night_start, night_end):
+        return False
+    this_night = _night_date_for(shift.start_time, night_start)
+    prev_night = this_night - timedelta(days=1)
+    return prev_night in night_dates.get(soldier_id, set())
 
 
 def _has_overlap(soldier_id: int, shift: Shift,
@@ -101,6 +137,8 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
     standby_is_rest = cfg.standby_counts_as_rest if cfg else True
     driver_reservation_on = cfg.enable_driver_reservation if cfg else True
     coverage_pass_on = cfg.enable_minimum_coverage if cfg else True
+    night_start = cfg.night_start_hour if cfg else _DEFAULT_NIGHT_START
+    night_end = cfg.night_end_hour if cfg else _DEFAULT_NIGHT_END
 
     # --- Build shifts needing assignment (with role slots) ---
     shifts_needing_assignment = []
@@ -156,6 +194,9 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
     # (configurable via fairness_window_days). Standby excluded.
     recent_shift_dates: Dict[int, List[date]] = {s.id: [] for s in soldiers}
 
+    # --- Rule 9: Track which calendar nights each soldier has been assigned ---
+    night_dates: Dict[int, Set[date]] = {s.id: set() for s in soldiers}
+
     # --- Track assigned (shift_id, soldier_id) pairs to prevent duplicates ---
     # Needed because inside no_autoflush, DB queries can't see pending session objects
     assigned_pairs: set = set()
@@ -185,6 +226,13 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
             # Track recent dates (non-standby only)
             if ea.shift.shift_type != 'standby' and ea.soldier_id in recent_shift_dates:
                 recent_shift_dates[ea.soldier_id].append(ea.shift.date)
+            # Rule 9: Track night dates
+            if (ea.soldier_id in night_dates
+                    and ea.shift.shift_type != 'standby'
+                    and _is_night_hour(ea.shift.start_time.hour, night_start, night_end)):
+                night_dates[ea.soldier_id].add(
+                    _night_date_for(ea.shift.start_time, night_start)
+                )
 
     # --- Rule 6: Count remaining driver slots and available drivers ---
     driver_roles = role_map.get('driver', set())
@@ -225,9 +273,10 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                     break
 
                 def _find_candidates(roles_filter, skip_driver_reservation=False):
-                    """Find rested and fallback candidates for the given role filter."""
+                    """Find rested, fallback, and consecutive-night candidates."""
                     rested = []
                     fallback = []
+                    consecutive_night = []
                     for soldier in soldiers:
                         # Role filter
                         if roles_filter is not None and soldier.role not in roles_filter:
@@ -253,18 +302,27 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                         # Rule 1: Overlap check
                         if _has_overlap(soldier.id, shift, assigned_intervals):
                             continue
+                        # Rule 9: Back-to-back night check
+                        had_prev_night = _had_previous_night(
+                            soldier.id, shift, night_dates, night_start, night_end)
                         # Rule 2: Rest check (configurable hours)
                         rest = _get_rest_hours(soldier.id, shift, last_shift_end)
                         if rest is not None:
                             if rest < fallback_rest:
                                 continue
                             elif rest < min_rest:
-                                fallback.append(soldier)
+                                if had_prev_night:
+                                    consecutive_night.append(soldier)
+                                else:
+                                    fallback.append(soldier)
                                 continue
-                        rested.append(soldier)
-                    return rested, fallback
+                        if had_prev_night:
+                            consecutive_night.append(soldier)
+                        else:
+                            rested.append(soldier)
+                    return rested, fallback, consecutive_night
 
-                rested_candidates, fallback_candidates = _find_candidates(acceptable_roles)
+                rested_candidates, fallback_candidates, consec_candidates = _find_candidates(acceptable_roles)
 
                 # If no candidates found and this is a typed patrol slot,
                 # retry with drivers included — a driver can fill a soldier
@@ -272,10 +330,11 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                 # skip_driver_reservation=True bypasses Rule 6 so drivers
                 # aren't blocked by the reservation check.
                 if (not rested_candidates and not fallback_candidates
+                        and not consec_candidates
                         and acceptable_roles is not None
                         and role_key != 'driver'):
                     expanded_roles = acceptable_roles | driver_roles
-                    rested_candidates, fallback_candidates = _find_candidates(
+                    rested_candidates, fallback_candidates, consec_candidates = _find_candidates(
                         expanded_roles, skip_driver_reservation=True
                     )
 
@@ -293,7 +352,7 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                     restricted_priority = 0 if s.restricted_to_post_id == shift.post_id else 1
                     return (restricted_priority, _recent_count(s.id))
 
-                # Pick from rested first, fallback if empty
+                # Three-tier fallback: rested → fallback → consecutive-night
                 # Sort: restricted soldiers first, then fewest recent shifts
                 best = None
                 if rested_candidates:
@@ -302,6 +361,9 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                 elif fallback_candidates:
                     fallback_candidates.sort(key=_sort_key)
                     best = fallback_candidates[0]
+                elif consec_candidates:
+                    consec_candidates.sort(key=_sort_key)
+                    best = consec_candidates[0]
 
                 if best:
                     # In-memory fast check + savepoint insert for bulletproof dedup
@@ -319,6 +381,11 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
 
                     # Rule 4: track this assignment's date
                     recent_shift_dates[best.id].append(shift.date)
+
+                    # Rule 9: track night date
+                    if _is_night_hour(shift.start_time.hour, night_start, night_end):
+                        night_dates[best.id].add(
+                            _night_date_for(shift.start_time, night_start))
 
                     # Rule 6: track filled driver slots
                     if role_key == 'driver':
