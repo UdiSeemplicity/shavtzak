@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, time, timezone
 from app.extensions import db
 
@@ -26,7 +27,8 @@ REQUIREMENT_ROLE_MAP = {
     'soldier': {'soldier', 'driver', 'sarsap'},  # מפקד/קצין/סמבץ excluded from soldier slot
 }
 
-# Roles excluded from specific posts (role → post name substring they CANNOT serve at)
+# Legacy: hardcoded role-post exclusions (used by V1 engine + _ensure_minimum_coverage)
+# V2 engine uses per-post excluded_roles column instead
 ROLE_POST_EXCLUSIONS = {
     'commander': 'ש״ג',  # מפקד לא יכול להיות בש״ג
     'officer': 'ש״ג',    # קצין לא יכול להיות בש״ג
@@ -52,10 +54,27 @@ class Post(db.Model):
     # When True, generating shifts for this patrol also creates standby (כוננות) shifts
     generates_standby = db.Column(db.Boolean, nullable=False, default=False)
 
+    # JSON list of role keys excluded from this post, e.g. ["commander","officer"]
+    excluded_roles_json = db.Column('excluded_roles', db.Text, nullable=False,
+                                     default='[]', server_default='[]')
+
     shifts = db.relationship('Shift', back_populates='post')
     templates = db.relationship('ShiftTemplate', back_populates='post')
     role_requirements = db.relationship('PostRoleRequirement', back_populates='post',
                                         cascade='all, delete-orphan')
+
+    @property
+    def excluded_roles(self):
+        """Return excluded roles as a Python list."""
+        try:
+            return json.loads(self.excluded_roles_json) if self.excluded_roles_json else []
+        except (json.JSONDecodeError, TypeError):
+            return []
+
+    @excluded_roles.setter
+    def excluded_roles(self, value):
+        """Set excluded roles from a Python list."""
+        self.excluded_roles_json = json.dumps(value, ensure_ascii=False)
 
     @property
     def total_soldiers_required(self):

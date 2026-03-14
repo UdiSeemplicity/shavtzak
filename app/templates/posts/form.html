@@ -65,6 +65,24 @@
         </p>
     </div>
 
+    <!-- Excluded roles -->
+    {% if available_roles %}
+    <div class="form-group">
+        <h3>חסימת תפקידים</h3>
+        <p class="subtitle" style="font-size:0.8rem; margin-top:-0.5rem; color:#6b7280;">תפקידים שלא יכולים לשרת בעמדה זו</p>
+        <div style="display:flex; gap:1rem; flex-wrap:wrap;">
+            {% set current_excluded = post.excluded_roles if post else [] %}
+            {% for role in available_roles %}
+            <label style="display:flex; align-items:center; gap:0.3rem; cursor:pointer;">
+                <input type="checkbox" name="excluded_roles" value="{{ role.key }}"
+                       {{ 'checked' if role.key in current_excluded else '' }}>
+                {{ role.label }}
+            </label>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
     <h3>הגדרות משמרות</h3>
     <div class="form-row">
         <div class="form-group">

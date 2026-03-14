@@ -8,7 +8,6 @@ from app.models.assignment import ShiftAssignment
 from app.models.post import (
     Post, PostRoleRequirement,
     REQUIREMENT_ROLE_LABELS,
-    ROLE_POST_EXCLUSIONS,
 )
 from app.models.role import Role, get_role_labels, get_roles_list, get_role_map
 from app.models.mahlaka_config import get_config, DEFAULTS
@@ -290,11 +289,15 @@ def index():
         })
 
     post_exclusions_display = []
-    for role, post_substr in ROLE_POST_EXCLUSIONS.items():
-        post_exclusions_display.append({
-            'role': dynamic_role_labels.get(role, role),
-            'exclusion': 'לא יכול להיות ב{}'.format(post_substr),
-        })
+    for post in active_posts:
+        if post.excluded_roles:
+            roles_str = ', '.join(
+                dynamic_role_labels.get(rk, rk) for rk in post.excluded_roles
+            )
+            post_exclusions_display.append({
+                'role': roles_str,
+                'exclusion': 'לא ב{}'.format(post.name),
+            })
 
     # ── Scoring params (from per-mahlaka config) ──
     cfg = get_config(current_user.mahlaka_id)
@@ -343,7 +346,11 @@ def save_settings():
     """Save scheduling settings from the validations page."""
     cfg = get_config(current_user.mahlaka_id)
     cfg.minimum_rest_hours = int(request.form.get('minimum_rest_hours', 8))
+    cfg.fallback_rest_hours = int(request.form.get('fallback_rest_hours', 6))
+    cfg.fairness_window_days = int(request.form.get('fairness_window_days', 2))
     cfg.standby_counts_as_rest = 'standby_counts_as_rest' in request.form
+    cfg.enable_driver_reservation = 'enable_driver_reservation' in request.form
+    cfg.enable_minimum_coverage = 'enable_minimum_coverage' in request.form
     cfg.history_window_days = int(request.form.get('history_window_days', 11))
     cfg.weight_total_shifts = float(request.form.get('weight_total_shifts', 10.0))
     cfg.weight_type_shifts = float(request.form.get('weight_type_shifts', 5.0))

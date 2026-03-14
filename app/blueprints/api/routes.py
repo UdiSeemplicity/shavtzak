@@ -6,15 +6,16 @@ from app.extensions import db
 from app.models.soldier import Soldier, SoldierConstraint, SoldierHomeLeave, refresh_is_at_home, batch_refresh_at_home
 from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
-from app.models.post import REQUIREMENT_ROLE_LABELS, ROLE_POST_EXCLUSIONS, ROLE_LABELS
+from app.models.post import REQUIREMENT_ROLE_LABELS, ROLE_LABELS
 from app.models.role import get_role_labels, get_role_map
 from app.services.assignment_engine import (
     compute_role_slots, remove_conflicting_assignments,
     _build_blocked_intervals, _add_home_leave_intervals, _is_blocked,
 )
 from app.services.assignment_engine_v2 import (
-    _has_overlap, _get_rest_hours, MINIMUM_REST_HOURS, FALLBACK_REST_HOURS,
+    _has_overlap, _get_rest_hours, _DEFAULT_MIN_REST, _DEFAULT_FALLBACK_REST,
 )
+from app.models.mahlaka_config import get_config
 from datetime import datetime, timedelta, date as date_type, time as time_type
 
 
@@ -490,6 +491,13 @@ def explain_assignment(shift_id, soldier_id):
     last_shift_end = {s.id: None for s in soldiers}
     recent_shift_dates = {s.id: [] for s in soldiers}
 
+    # Load config for rest/fairness parameters
+    cfg = get_config(current_user.mahlaka_id)
+    min_rest = cfg.minimum_rest_hours if cfg else _DEFAULT_MIN_REST
+    fallback_rest = cfg.fallback_rest_hours if cfg else _DEFAULT_FALLBACK_REST
+    fairness_days = cfg.fairness_window_days if cfg else 2
+    standby_is_rest = cfg.standby_counts_as_rest if cfg else True
+
     for ea in existing:
         # Skip the target assignment itself
         if ea.shift_id == shift_id and ea.soldier_id == soldier_id:
@@ -502,8 +510,9 @@ def explain_assignment(shift_id, soldier_id):
             assigned_intervals[ea.soldier_id].append(
                 (ea.shift.start_time, ea.shift.end_time)
             )
-            # V2: standby counts as rest — skip standby for last_shift_end
-            if ea.shift.shift_type != 'standby':
+            # Standby rest logic: from config
+            should_track = (ea.shift.shift_type != 'standby') or (not standby_is_rest)
+            if should_track:
                 end = ea.shift.end_time
                 cur = last_shift_end[ea.soldier_id]
                 if cur is None or end > cur:
@@ -512,8 +521,8 @@ def explain_assignment(shift_id, soldier_id):
             if ea.shift.shift_type != 'standby' and ea.soldier_id in recent_shift_dates:
                 recent_shift_dates[ea.soldier_id].append(ea.shift.date)
 
-    # Fairness window (shift date + previous day)
-    window_days = {shift.date, shift.date - timedelta(days=1)}
+    # Fairness window (configurable)
+    window_days = {shift.date - timedelta(days=i) for i in range(fairness_days)}
 
     def recent_count(sid):
         return sum(1 for d in recent_shift_dates.get(sid, []) if d in window_days)
@@ -555,8 +564,8 @@ def explain_assignment(shift_id, soldier_id):
             rp_name = restricted_post.name if restricted_post else '?'
             status = 'blocked_restriction'
             detail = f'מוגבל לעמדה {rp_name}'
-        # Check 3: Post exclusion by role
-        elif soldier.role in ROLE_POST_EXCLUSIONS and ROLE_POST_EXCLUSIONS[soldier.role] in post_name:
+        # Check 3: Post exclusion by role (per-post configuration)
+        elif shift.post and soldier.role in shift.post.excluded_roles:
             status = 'blocked_post_exclusion'
             detail = f'תפקיד {sol_role_label} לא יכול לשרת ב{post_name}'
         # Check 4: Constraint / home leave
@@ -581,14 +590,14 @@ def explain_assignment(shift_id, soldier_id):
         else:
             # Check 6: Rest
             rest = _get_rest_hours(soldier.id, shift, last_shift_end)
-            if rest is not None and rest < FALLBACK_REST_HOURS:
+            if rest is not None and rest < fallback_rest:
                 status = 'blocked_rest'
-                detail = f'מנוחה {round(rest, 1)} שעות (מינימום {FALLBACK_REST_HOURS})'
+                detail = f'מנוחה {round(rest, 1)} שעות (מינימום {fallback_rest})'
             else:
                 # Soldier is eligible
                 rc = recent_count(soldier.id)
                 status = 'eligible'
-                if rest is not None and rest < MINIMUM_REST_HOURS:
+                if rest is not None and rest < min_rest:
                     detail = f'זמין (מנוחה {round(rest, 1)} שעות, {rc} משמרות בחלון)'
                 else:
                     detail = f'זמין — {rc} משמרות בחלון'

@@ -19,6 +19,10 @@ DEFAULTS = {
     'imbalance_threshold': 3,
     'standby_counts_as_rest': False,
     'onboarding_duration_days': 7,
+    'fallback_rest_hours': 6,
+    'fairness_window_days': 2,
+    'enable_driver_reservation': True,
+    'enable_minimum_coverage': True,
 }
 
 
@@ -47,6 +51,12 @@ class MahlakaConfig(db.Model):
     # Behavior flags
     standby_counts_as_rest = db.Column(db.Boolean, nullable=False, default=False)
     onboarding_duration_days = db.Column(db.Integer, nullable=False, default=7)
+
+    # V2 engine settings
+    fallback_rest_hours = db.Column(db.Integer, nullable=False, default=6)
+    fairness_window_days = db.Column(db.Integer, nullable=False, default=2)
+    enable_driver_reservation = db.Column(db.Boolean, nullable=False, default=True)
+    enable_minimum_coverage = db.Column(db.Boolean, nullable=False, default=True)
 
     # Validation thresholds
     concentration_threshold = db.Column(db.Integer, nullable=False, default=85)

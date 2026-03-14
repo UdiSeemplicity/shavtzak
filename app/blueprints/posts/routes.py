@@ -5,6 +5,7 @@ from app.extensions import db
 from app.models.post import Post, PostRoleRequirement, REQUIREMENT_ROLE_LABELS
 from app.models.shift import Shift, ShiftTemplate
 from app.models.assignment import ShiftAssignment
+from app.models.role import get_roles_list
 from datetime import time
 
 ROLE_KEYS = ('driver', 'commander_officer', 'soldier')
@@ -58,6 +59,7 @@ def new_post():
         )
         _parse_shift_settings(post)
         post.generates_standby = 'generates_standby' in request.form
+        post.excluded_roles = request.form.getlist('excluded_roles')
         db.session.add(post)
         db.session.flush()  # get post.id before adding requirements
 
@@ -67,7 +69,9 @@ def new_post():
         db.session.commit()
         flash('העמדה נוספה בהצלחה', 'success')
         return redirect(url_for('posts.list_posts'))
-    return render_template('posts/form.html', post=None, role_req_map={})
+    roles_list = get_roles_list(current_user.mahlaka_id)
+    return render_template('posts/form.html', post=None, role_req_map={},
+                           available_roles=roles_list)
 
 
 @posts_bp.route('/<int:post_id>/edit', methods=['GET', 'POST'])
@@ -80,6 +84,7 @@ def edit_post(post_id):
         _parse_shift_settings(post)
 
         post.generates_standby = 'generates_standby' in request.form
+        post.excluded_roles = request.form.getlist('excluded_roles')
         if post.post_type == 'patrol':
             _save_role_requirements(post)
         else:
@@ -93,7 +98,9 @@ def edit_post(post_id):
         return redirect(url_for('posts.list_posts'))
 
     role_req_map = {r.role: r.count for r in post.role_requirements}
-    return render_template('posts/form.html', post=post, role_req_map=role_req_map)
+    roles_list = get_roles_list(current_user.mahlaka_id)
+    return render_template('posts/form.html', post=post, role_req_map=role_req_map,
+                           available_roles=roles_list)
 
 
 @posts_bp.route('/<int:post_id>/delete', methods=['POST'])

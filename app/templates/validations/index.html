@@ -100,9 +100,64 @@
     </div>
 </div>
 
-<!-- ── Section C: Assignment Rules ── -->
-<h2>חוקי שיבוץ</h2>
+<!-- ── Section C: Engine Settings ── -->
+<h2>הגדרות מנוע שיבוץ</h2>
 
+<div class="rules-grid">
+    <div class="rules-card">
+        <form method="POST" action="{{ url_for('validations.save_settings') }}">
+            <div class="form-row" style="gap:1.5rem; flex-wrap:wrap;">
+                <div class="form-group" style="margin-bottom:0; min-width:140px;">
+                    <label for="minimum_rest_hours">שעות מנוחה מינימלית</label>
+                    <input type="number" id="minimum_rest_hours" name="minimum_rest_hours"
+                           min="1" max="24" value="{{ config.minimum_rest_hours }}" style="width:80px;">
+                    <small style="color:#6b7280;">ברירת מחדל: 8</small>
+                </div>
+                <div class="form-group" style="margin-bottom:0; min-width:140px;">
+                    <label for="fallback_rest_hours">שעות מנוחה fallback</label>
+                    <input type="number" id="fallback_rest_hours" name="fallback_rest_hours"
+                           min="1" max="24" value="{{ config.fallback_rest_hours }}" style="width:80px;">
+                    <small style="color:#6b7280;">כשאין חייל עם מנוחה מלאה (ברירת מחדל: 6)</small>
+                </div>
+                <div class="form-group" style="margin-bottom:0; min-width:140px;">
+                    <label for="fairness_window_days">חלון שוויוניות (ימים)</label>
+                    <input type="number" id="fairness_window_days" name="fairness_window_days"
+                           min="1" max="14" value="{{ config.fairness_window_days }}" style="width:80px;">
+                    <small style="color:#6b7280;">ימים אחורה לחישוב שוויוניות (ברירת מחדל: 2)</small>
+                </div>
+            </div>
+            <div class="form-row" style="gap:2rem; flex-wrap:wrap; margin-top:1rem;">
+                <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer;">
+                    <input type="checkbox" name="standby_counts_as_rest"
+                           {{ 'checked' if config.standby_counts_as_rest else '' }}>
+                    כוננות נחשבת מנוחה
+                    <small style="color:#6b7280;">(מנוחה נמדדת מסוף הסיור)</small>
+                </label>
+                <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer;">
+                    <input type="checkbox" name="enable_driver_reservation"
+                           {{ 'checked' if config.enable_driver_reservation else '' }}>
+                    שמירת נהגים לסיורים
+                    <small style="color:#6b7280;">(נהגים לא ישובצו לשמירה אם יש צורך בנהגים)</small>
+                </label>
+                <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer;">
+                    <input type="checkbox" name="enable_minimum_coverage"
+                           {{ 'checked' if config.enable_minimum_coverage else '' }}>
+                    מעבר כיסוי מינימלי
+                    <small style="color:#6b7280;">(מבטיח לכל משמרת לפחות חייל אחד)</small>
+                </label>
+            </div>
+            <div style="margin-top:1rem; display:flex; gap:0.5rem; align-items:center;">
+                <button type="submit" class="btn btn-primary">שמור הגדרות</button>
+            </div>
+        </form>
+        <form method="POST" action="{{ url_for('validations.reset_settings') }}" style="margin-top:0.5rem;">
+            <button type="submit" class="btn btn-sm" onclick="return confirm('לאפס הגדרות לברירת מחדל?')">איפוס לברירת מחדל</button>
+        </form>
+    </div>
+</div>
+
+<!-- ── Section D: Assignment Rules ── -->
+<h2>חוקי שיבוץ</h2>
 
 <div class="rules-grid">
     <!-- Card 1: Role Mapping -->
@@ -150,14 +205,14 @@
         <ol class="rules-steps">
             <li><strong>מילוי בסיסי:</strong> לכל משמרת שצריכה חיילים — שבץ חייל זמין (פעיל, זמין, לא בבית)</li>
             <li><strong>מניעת חפיפה:</strong> חייל לא ישובץ למשמרת שחופפת בזמן למשמרת שכבר שובץ אליה</li>
-            <li><strong>מנוחה מינימלית:</strong> 8 שעות מנוחה בין משמרות. כוננות נחשבת מנוחה (המנוחה נמדדת מסוף הסיור). אם אין חייל עם 8 שעות — fallback ל-6 שעות</li>
-            <li><strong>חסימת תפקיד מעמדה:</strong> מפקד/קצין לא ישובץ לשמירה בש"ג</li>
-            <li><strong>שוויוניות חלון קצר:</strong> מבין המועמדים הזמינים, נבחר החייל עם הכי מעט משמרות ביומיים האחרונים</li>
+            <li><strong>מנוחה מינימלית:</strong> {{ config.minimum_rest_hours }} שעות מנוחה בין משמרות. {% if config.standby_counts_as_rest %}כוננות נחשבת מנוחה (המנוחה נמדדת מסוף הסיור).{% else %}כוננות לא נחשבת מנוחה.{% endif %} אם אין חייל עם {{ config.minimum_rest_hours }} שעות — fallback ל-{{ config.fallback_rest_hours }} שעות</li>
+            <li><strong>חסימת תפקיד מעמדה:</strong> לפי הגדרת חסימות בכל עמדה</li>
+            <li><strong>שוויוניות חלון קצר:</strong> מבין המועמדים הזמינים, נבחר החייל עם הכי מעט משמרות ב-{{ config.fairness_window_days }} ימים האחרונים</li>
             <li><strong>חסימות חיילים:</strong> חייל עם חסימת זמינות לא ישובץ בזמנים שנחסמו</li>
-            <li><strong>שמירת נהגים:</strong> נהגים לא יבזבזו על משבצות חייל אם יש צורך בנהגים בסיורים</li>
+            <li><strong>שמירת נהגים:</strong> {{ 'פעיל' if config.enable_driver_reservation else 'כבוי' }} — נהגים לא יבזבזו על משבצות חייל אם יש צורך בנהגים בסיורים</li>
             <li><strong>התאמת תפקיד:</strong> בסיור — נהג/מפקד/חייל לפי דרישות העמדה</li>
-            <li><strong>כוננות:</strong> משוכפלת אוטומטית מהסיור</li>
-            <li><strong>כיסוי מינימלי:</strong> מעבר שני שמבטיח שלכל משמרת יש לפחות חייל אחד (כולל גניבה ממשמרות עם עודף)</li>
+            <li><strong>כוננות:</strong> משוכפלת אוטומטית מעמדות עם שכפול כוננות</li>
+            <li><strong>כיסוי מינימלי:</strong> {{ 'פעיל' if config.enable_minimum_coverage else 'כבוי' }} — מעבר שני שמבטיח שלכל משמרת יש לפחות חייל אחד</li>
         </ol>
     </div>
 
