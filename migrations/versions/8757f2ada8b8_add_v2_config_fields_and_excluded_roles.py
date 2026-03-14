@@ -23,18 +23,22 @@ def upgrade():
         batch_op.add_column(sa.Column('fairness_window_days', sa.Integer(),
                                        nullable=False, server_default=sa.text('2')))
         batch_op.add_column(sa.Column('enable_driver_reservation', sa.Boolean(),
-                                       nullable=False, server_default=sa.text('true')))
+                                       nullable=False, server_default=sa.text('1')))
         batch_op.add_column(sa.Column('enable_minimum_coverage', sa.Boolean(),
-                                       nullable=False, server_default=sa.text('true')))
+                                       nullable=False, server_default=sa.text('1')))
 
+    # MySQL doesn't allow defaults on TEXT columns, so add nullable first, backfill, then alter
     with op.batch_alter_table('posts', schema=None) as batch_op:
-        batch_op.add_column(sa.Column('excluded_roles', sa.Text(),
-                                       server_default='[]', nullable=False))
+        batch_op.add_column(sa.Column('excluded_roles', sa.Text(), nullable=True))
 
-    # Data migration: set excluded_roles for posts containing ש״ג (preserves current behavior)
+    # Backfill: default all to '[]', then set ש״ג posts
+    op.execute(sa.text("UPDATE posts SET excluded_roles = '[]'"))
     op.execute(
         sa.text("""UPDATE posts SET excluded_roles = '["commander","officer"]' WHERE name LIKE '%ש״ג%'""")
     )
+
+    with op.batch_alter_table('posts', schema=None) as batch_op:
+        batch_op.alter_column('excluded_roles', nullable=False)
 
 
 def downgrade():
