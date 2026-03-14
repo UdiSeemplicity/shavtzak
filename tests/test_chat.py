@@ -223,27 +223,48 @@ class TestChatEndpoint:
             # Flask-Login redirects to login page
             assert resp.status_code == 302
 
-    def test_empty_message_returns_400(self, client, logged_in_admin, app):
+    def test_non_udi_gets_403(self, client, logged_in_admin, app):
+        """Only אודי סמואל can use the chat."""
         with app.app_context():
             app.config['ANTHROPIC_API_KEY'] = 'test-key'
+            # logged_in_admin has display_name='Admin', should be blocked
+            resp = client.post('/chat/message',
+                               json={'message': 'test'},
+                               content_type='application/json')
+            assert resp.status_code == 403
+
+    def _grant_chat_access(self, logged_in_admin, db):
+        """Set display_name to אודי סמואל so chat access is granted."""
+        from app.models.user import User
+        User.query.filter_by(id=logged_in_admin.id).update(
+            {'display_name': 'אודי סמואל'}
+        )
+        db.session.commit()
+
+    def test_empty_message_returns_400(self, client, logged_in_admin, db, app):
+        with app.app_context():
+            app.config['ANTHROPIC_API_KEY'] = 'test-key'
+            self._grant_chat_access(logged_in_admin, db)
             resp = client.post('/chat/message',
                                json={'message': ''},
                                content_type='application/json')
             assert resp.status_code == 400
 
-    def test_no_api_key_returns_503(self, client, logged_in_admin, app):
+    def test_no_api_key_returns_503(self, client, logged_in_admin, db, app):
         with app.app_context():
             # Ensure no API key
             app.config['ANTHROPIC_API_KEY'] = None
+            self._grant_chat_access(logged_in_admin, db)
             resp = client.post('/chat/message',
                                json={'message': 'test'},
                                content_type='application/json')
             assert resp.status_code == 503
 
     @patch('app.services.ai_chat._get_client')
-    def test_simple_message_returns_reply(self, mock_get_client, client, logged_in_admin, app):
+    def test_simple_message_returns_reply(self, mock_get_client, client, logged_in_admin, db, app):
         with app.app_context():
             app.config['ANTHROPIC_API_KEY'] = 'test-key'
+            self._grant_chat_access(logged_in_admin, db)
 
             # Mock Claude response — simple text, no tool use
             mock_client = MagicMock()
@@ -272,6 +293,7 @@ class TestChatEndpoint:
         """Test that tool calls are executed and results returned to Claude."""
         with app.app_context():
             app.config['ANTHROPIC_API_KEY'] = 'test-key'
+            self._grant_chat_access(logged_in_admin, db)
 
             # Create test data
             make_soldier(db, mahlaka, first='Test', last='Soldier')
@@ -315,14 +337,14 @@ class TestChatEndpoint:
             # Verify Claude was called twice (initial + after tool result)
             assert mock_client.messages.create.call_count == 2
 
-    def test_viewer_can_access(self, client, logged_in_viewer, app):
+    def test_viewer_gets_403(self, client, logged_in_viewer, app):
+        """Viewer (not אודי סמואל) is blocked."""
         with app.app_context():
-            app.config['ANTHROPIC_API_KEY'] = None
+            app.config['ANTHROPIC_API_KEY'] = 'test-key'
             resp = client.post('/chat/message',
                                json={'message': 'test'},
                                content_type='application/json')
-            # 503 (no API key) but NOT 403 — viewer has access
-            assert resp.status_code == 503
+            assert resp.status_code == 403
 
     def test_clear_history(self, client, logged_in_admin, app):
         with app.app_context():

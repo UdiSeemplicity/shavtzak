@@ -35,6 +35,10 @@ def chat_message():
     """Process a chat message through the AI assistant."""
     from flask import current_app
 
+    # Only אודי סמואל can use the chat
+    if current_user.display_name != 'אודי סמואל':
+        return jsonify({'error': 'אין גישה'}), 403
+
     # Check API key is configured
     if not current_app.config.get('ANTHROPIC_API_KEY'):
         return jsonify({'error': 'AI assistant is not configured'}), 503

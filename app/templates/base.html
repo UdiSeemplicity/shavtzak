@@ -58,7 +58,7 @@
         {% block content %}{% endblock %}
     </main>
 
-    {% if current_user.is_authenticated %}
+    {% if current_user.is_authenticated and current_user.display_name == 'אודי סמואל' %}
     <div id="chat-widget" class="chat-widget">
         <button id="chat-toggle" class="chat-toggle" title="מלכישוע">
             <img src="{{ url_for('static', filename='images/malkishua.jpg') }}" alt="מלכישוע" class="chat-toggle-avatar">
@@ -82,7 +82,7 @@
     {% endif %}
 
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
-    {% if current_user.is_authenticated %}
+    {% if current_user.is_authenticated and current_user.display_name == 'אודי סמואל' %}
     <script src="{{ url_for('static', filename='js/chat.js') }}"></script>
     {% endif %}
     {% block extra_js %}{% endblock %}
