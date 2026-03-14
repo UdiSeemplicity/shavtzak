@@ -2865,10 +2865,12 @@ h3 {
 }
 
 .chat-toggle-avatar {
-    width: 100%;
-    height: 100%;
+    display: block;
+    width: 60px;
+    height: 60px;
     object-fit: cover;
     border-radius: 50%;
+    pointer-events: none;
 }
 
 .chat-panel {
@@ -2897,11 +2899,13 @@ h3 {
 
 .chat-header-avatar {
     width: 28px;
+    min-width: 28px;
     height: 28px;
     border-radius: 50%;
     object-fit: cover;
     margin-left: 8px;
     border: 2px solid rgba(255, 255, 255, 0.3);
+    flex-shrink: 0;
 }
 
 .chat-header-actions {
@@ -3043,6 +3047,11 @@ h3 {
     }
 
     .chat-toggle {
+        width: 52px;
+        height: 52px;
+    }
+
+    .chat-toggle-avatar {
         width: 52px;
         height: 52px;
     }
