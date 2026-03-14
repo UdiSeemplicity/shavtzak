@@ -7,7 +7,7 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     REMEMBER_COOKIE_DURATION = timedelta(days=90)
     ANTHROPIC_API_KEY = os.environ.get('ANTHROPIC_API_KEY')
-    AI_CHAT_MODEL = os.environ.get('AI_CHAT_MODEL', 'claude-haiku-4-20250414')
+    AI_CHAT_MODEL = os.environ.get('AI_CHAT_MODEL', 'claude-sonnet-4-20250514')
 
 
 class DevelopmentConfig(Config):

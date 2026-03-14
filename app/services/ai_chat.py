@@ -655,7 +655,7 @@ def handle_chat_message(user_message, conversation_history, mahlaka_id):
         (reply_text, updated_history)
     """
     client = _get_client()
-    model = current_app.config.get('AI_CHAT_MODEL', 'claude-haiku-4-20250414')
+    model = current_app.config.get('AI_CHAT_MODEL', 'claude-sonnet-4-20250514')
     tools = _build_anthropic_tools()
 
     # Build Claude messages from conversation history
