@@ -6,7 +6,7 @@
     <title>{% block title %}שבצ"ק{% endblock %}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2">
     {% block extra_css %}{% endblock %}
 </head>
 <body>
@@ -81,9 +81,9 @@
     </div>
     {% endif %}
 
-    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}?v=2"></script>
     {% if current_user.is_authenticated and current_user.display_name == 'אודי סמואל' %}
-    <script src="{{ url_for('static', filename='js/chat.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/chat.js') }}?v=2"></script>
     {% endif %}
     {% block extra_js %}{% endblock %}
 </body>
