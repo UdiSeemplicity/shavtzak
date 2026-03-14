@@ -14,6 +14,8 @@ class User(UserMixin, db.Model):
     display_name = db.Column(db.String(100), nullable=False, default='')
     mahlaka_id = db.Column(db.Integer, db.ForeignKey('mahlakas.id'), nullable=False, index=True)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    invited_at = db.Column(db.DateTime, nullable=True)
+    invitation_accepted = db.Column(db.Boolean, nullable=False, default=True)
 
     __table_args__ = (
         db.UniqueConstraint('username', 'mahlaka_id', name='uq_user_username_mahlaka'),
@@ -28,3 +30,7 @@ class User(UserMixin, db.Model):
     @property
     def is_admin(self):
         return self.role == 'admin'
+
+    @property
+    def invitation_pending(self):
+        return not self.invitation_accepted

@@ -15,6 +15,7 @@ class Soldier(db.Model):
     is_at_home = db.Column(db.Boolean, nullable=False, default=False)
     role = db.Column(db.String(20), nullable=False, default='soldier')
     restricted_to_post_id = db.Column(db.Integer, db.ForeignKey('posts.id'), nullable=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, unique=True)
     notes = db.Column(db.Text)
     onboarding_until = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
@@ -25,6 +26,7 @@ class Soldier(db.Model):
     home_leaves = db.relationship('SoldierHomeLeave', back_populates='soldier', cascade='all, delete-orphan')
     assignments = db.relationship('ShiftAssignment', back_populates='soldier')
     restricted_to_post = db.relationship('Post', foreign_keys=[restricted_to_post_id])
+    user = db.relationship('User', backref=db.backref('soldier', uselist=False), foreign_keys=[user_id])
 
     @property
     def full_name(self):

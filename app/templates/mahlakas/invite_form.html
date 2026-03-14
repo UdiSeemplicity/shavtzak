@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}הזמנת חייל - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>הזמנת חייל למערכת</h1>
+</div>
+
+<form method="POST" class="form-card">
+    <div class="form-group">
+        <label for="soldier_id">בחר חייל</label>
+        <select id="soldier_id" name="soldier_id" required>
+            <option value="">-- בחר חייל --</option>
+            {% for s in soldiers %}
+            <option value="{{ s.id }}" data-name="{{ s.first_name|lower }}">{{ s.full_name }} ({{ s.role }})</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <div class="form-group">
+        <label for="username">שם משתמש</label>
+        <input type="text" id="username" name="username" placeholder="יוצר אוטומטית מהשם">
+        <small style="color: #6b7280;">השאר ריק ליצירה אוטומטית מהשם הפרטי</small>
+    </div>
+
+    <div class="form-group">
+        <label for="role">הרשאות</label>
+        <select id="role" name="role">
+            <option value="viewer">צופה</option>
+            <option value="admin">מנהל</option>
+        </select>
+    </div>
+
+    <div class="form-actions">
+        <button type="submit" class="btn btn-primary">צור הזמנה</button>
+        <a href="{{ url_for('mahlakas.list_mahlakas') }}" class="btn">ביטול</a>
+    </div>
+</form>
+
+<script>
+document.getElementById('soldier_id').addEventListener('change', function() {
+    var opt = this.options[this.selectedIndex];
+    var nameField = document.getElementById('username');
+    if (opt.value && !nameField.value) {
+        nameField.value = opt.getAttribute('data-name') || '';
+    }
+});
+</script>
+{% endblock %}

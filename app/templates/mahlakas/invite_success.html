@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}קישור הזמנה - שבצ"ק{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>קישור הזמנה{% if soldier %} עבור {{ soldier.full_name }}{% endif %}</h1>
+</div>
+
+<div class="form-card" style="max-width: 600px;">
+    <p style="margin-bottom: 1rem; color: #374151;">
+        שלח את הקישור הבא לחייל כדי שיפעיל את החשבון ויבחר סיסמה:
+    </p>
+
+    <div style="display: flex; gap: 0.5rem; margin-bottom: 1.5rem;">
+        <input type="text" id="invite-url" value="{{ invite_url }}" readonly
+               style="flex: 1; direction: ltr; font-size: 0.85rem; background: #f3f4f6;">
+        <button type="button" onclick="copyLink()" class="btn btn-primary" id="copy-btn">
+            העתק קישור
+        </button>
+    </div>
+
+    <p style="font-size: 0.85rem; color: #6b7280; margin-bottom: 1.5rem;">
+        הקישור תקף ל-48 שעות. אפשר לשלוח שוב מדף ניהול המשתמשים.
+    </p>
+
+    <a href="{{ url_for('mahlakas.list_mahlakas') }}" class="btn">חזרה לניהול משתמשים</a>
+</div>
+
+<script>
+function copyLink() {
+    var input = document.getElementById('invite-url');
+    input.select();
+    input.setSelectionRange(0, 99999);
+    navigator.clipboard.writeText(input.value).then(function() {
+        var btn = document.getElementById('copy-btn');
+        btn.textContent = 'הועתק!';
+        btn.style.background = '#16a34a';
+        setTimeout(function() {
+            btn.textContent = 'העתק קישור';
+            btn.style.background = '';
+        }, 2000);
+    });
+}
+</script>
+{% endblock %}
