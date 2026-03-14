@@ -364,6 +364,7 @@ def save_settings():
     cfg.tiebreaker_max = float(request.form.get('tiebreaker_max', 0.5))
     cfg.concentration_threshold = int(request.form.get('concentration_threshold', 85))
     cfg.imbalance_threshold = int(request.form.get('imbalance_threshold', 3))
+    cfg.complaints_contact = request.form.get('complaints_contact', 'תמיר קליין').strip() or 'תמיר קליין'
     log_action('config.save', 'config', None, 'עדכון הגדרות שיבוץ')
     db.session.commit()
     flash('הגדרות שיבוץ עודכנו בהצלחה', 'success')

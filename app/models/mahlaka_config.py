@@ -23,6 +23,7 @@ DEFAULTS = {
     'fairness_window_days': 2,
     'enable_driver_reservation': True,
     'enable_minimum_coverage': True,
+    'complaints_contact': 'תמיר קליין',
 }
 
 
@@ -61,6 +62,9 @@ class MahlakaConfig(db.Model):
     # Validation thresholds
     concentration_threshold = db.Column(db.Integer, nullable=False, default=85)
     imbalance_threshold = db.Column(db.Integer, nullable=False, default=3)
+
+    # General
+    complaints_contact = db.Column(db.String(100), nullable=False, default='תמיר קליין')
 
     created_at = db.Column(db.DateTime, nullable=False,
                            default=lambda: datetime.now(timezone.utc))
