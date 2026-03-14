@@ -1,5 +1,5 @@
 """
-AI Chat Assistant — read-only scheduling assistant powered by Gemini.
+AI Chat Assistant — read-only scheduling assistant powered by Claude.
 
 Provides pre-built query tools for soldiers, shifts, assignments, coverage
 and fairness data. All queries are tenant-isolated via mahlaka_id.
@@ -604,40 +604,18 @@ SYSTEM_PROMPT = """אתה עוזר AI למערכת שיבוצים צבאית ("�
 8. אל תחשוף פרטים טכניים פנימיים כמו שמות כלים או מבנה מסד נתונים."""
 
 
-# ── Gemini API integration ───────────────────────────────────
+# ── Anthropic Claude API integration ─────────────────────────
 
-def _build_gemini_tools():
-    """Convert tool schemas to Gemini function declarations."""
-    from google.genai import types
-
-    declarations = []
+def _build_anthropic_tools():
+    """Build Anthropic tool definitions from TOOL_SCHEMAS."""
+    tools = []
     for name, schema in TOOL_SCHEMAS.items():
-        # Build properties for the schema
-        props = schema['parameters'].get('properties', {})
-        required = schema['parameters'].get('required', [])
-
-        if props:
-            gemini_props = {}
-            for pname, pdef in props.items():
-                ptype = pdef.get('type', 'string').upper()
-                gemini_props[pname] = types.Schema(
-                    type=ptype,
-                    description=pdef.get('description', ''),
-                )
-            param_schema = types.Schema(
-                type='OBJECT',
-                properties=gemini_props,
-                required=required if required else None,
-            )
-        else:
-            param_schema = types.Schema(type='OBJECT', properties={})
-
-        declarations.append(types.FunctionDeclaration(
-            name=name,
-            description=schema['description'],
-            parameters=param_schema,
-        ))
-    return [types.Tool(function_declarations=declarations)]
+        tools.append({
+            'name': name,
+            'description': schema['description'],
+            'input_schema': schema['parameters'],
+        })
+    return tools
 
 
 def _execute_tool(tool_name, tool_input, mahlaka_id):
@@ -655,18 +633,18 @@ def _execute_tool(tool_name, tool_input, mahlaka_id):
 
 
 def _get_client():
-    """Get Gemini client."""
-    from google import genai
+    """Get Anthropic client."""
+    import anthropic
 
-    api_key = current_app.config.get('GEMINI_API_KEY')
+    api_key = current_app.config.get('ANTHROPIC_API_KEY')
     if not api_key:
-        raise ValueError('GEMINI_API_KEY not configured')
-    return genai.Client(api_key=api_key)
+        raise ValueError('ANTHROPIC_API_KEY not configured')
+    return anthropic.Anthropic(api_key=api_key)
 
 
 def handle_chat_message(user_message, conversation_history, mahlaka_id):
     """
-    Process a user message through Gemini with tool use.
+    Process a user message through Claude with tool use.
 
     Args:
         user_message: The user's text message
@@ -676,97 +654,58 @@ def handle_chat_message(user_message, conversation_history, mahlaka_id):
     Returns:
         (reply_text, updated_history)
     """
-    from google.genai import types
-
     client = _get_client()
-    model = current_app.config.get('AI_CHAT_MODEL', 'gemini-2.0-flash')
-    tools = _build_gemini_tools()
+    model = current_app.config.get('AI_CHAT_MODEL', 'claude-haiku-4-20250414')
+    tools = _build_anthropic_tools()
 
-    # Build Gemini contents from conversation history
-    contents = []
+    # Build Claude messages from conversation history
+    messages = []
     for msg in conversation_history:
-        role = msg['role']
-        content = msg['content']
-        # Gemini uses 'user' and 'model' (not 'assistant')
-        gemini_role = 'model' if role == 'assistant' else 'user'
-        if isinstance(content, str):
-            contents.append(types.Content(
-                role=gemini_role,
-                parts=[types.Part.from_text(text=content)],
-            ))
-        # Skip complex tool history — Gemini manages its own tool state per call
+        if isinstance(msg['content'], str):
+            messages.append({'role': msg['role'], 'content': msg['content']})
 
     # Add current user message
-    contents.append(types.Content(
-        role='user',
-        parts=[types.Part.from_text(text=user_message)],
-    ))
-
-    config = types.GenerateContentConfig(
-        system_instruction=SYSTEM_PROMPT,
-        tools=tools,
-    )
-
-    # Use automatic function calling — Gemini handles the tool loop itself
-    # We provide a callable dict so Gemini can invoke our tools
-    tool_callables = {}
-    for name, func in TOOL_FUNCTIONS.items():
-        # Wrap each tool to inject mahlaka_id
-        def _make_wrapper(f):
-            def wrapper(**kwargs):
-                filtered = {k: v for k, v in kwargs.items() if v is not None}
-                result = f(mahlaka_id, **filtered)
-                return json.dumps(result, ensure_ascii=False, default=str)
-            return wrapper
-        tool_callables[name] = _make_wrapper(func)
+    messages.append({'role': 'user', 'content': user_message})
 
     try:
-        response = client.models.generate_content(
-            model=model,
-            contents=contents,
-            config=config,
-        )
+        # Tool-use loop: max 5 iterations
+        for _ in range(5):
+            response = client.messages.create(
+                model=model,
+                max_tokens=1024,
+                system=SYSTEM_PROMPT,
+                tools=tools,
+                messages=messages,
+            )
 
-        # Check if response has function calls we need to handle manually
-        if response.candidates and response.candidates[0].content:
-            parts = response.candidates[0].content.parts
-            # Check for function calls
-            function_calls = [p for p in parts if p.function_call]
-            if function_calls:
-                # Manual tool loop
-                all_contents = list(contents)
-                # Add model's response with function calls
-                all_contents.append(response.candidates[0].content)
+            # If no tool use, we're done
+            if response.stop_reason != 'tool_use':
+                break
 
-                # Execute each function call
-                function_responses = []
-                for part in function_calls:
-                    fc = part.function_call
-                    tool_args = dict(fc.args) if fc.args else {}
-                    result = _execute_tool(fc.name, tool_args, mahlaka_id)
-                    function_responses.append(types.Part.from_function_response(
-                        name=fc.name,
-                        response={'result': result},
-                    ))
+            # Execute each tool call and build tool results
+            assistant_content = [b.model_dump() for b in response.content]
+            messages.append({'role': 'assistant', 'content': assistant_content})
 
-                # Send function results back
-                all_contents.append(types.Content(
-                    role='user',
-                    parts=function_responses,
-                ))
+            tool_results = []
+            for block in response.content:
+                if block.type == 'tool_use':
+                    result = _execute_tool(block.name, block.input, mahlaka_id)
+                    tool_results.append({
+                        'type': 'tool_result',
+                        'tool_use_id': block.id,
+                        'content': json.dumps(result, ensure_ascii=False, default=str),
+                    })
 
-                # Get final response
-                response = client.models.generate_content(
-                    model=model,
-                    contents=all_contents,
-                    config=config,
-                )
+            messages.append({'role': 'user', 'content': tool_results})
 
-        # Extract text from response
-        text = response.text if response.text else ''
+        # Extract text from final response
+        text = ''
+        for block in response.content:
+            if block.type == 'text':
+                text += block.text
 
     except Exception as e:
-        logger.error(f'Gemini API error: {e}')
+        logger.error(f'Claude API error: {e}')
         text = 'סליחה, לא הצלחתי לענות. נסה לשאול בצורה אחרת.'
 
     # Update history (simplified — store as plain text messages)

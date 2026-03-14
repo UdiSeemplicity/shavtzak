@@ -36,7 +36,7 @@ def chat_message():
     from flask import current_app
 
     # Check API key is configured
-    if not current_app.config.get('GEMINI_API_KEY'):
+    if not current_app.config.get('ANTHROPIC_API_KEY'):
         return jsonify({'error': 'AI assistant is not configured'}), 503
 
     data = request.get_json()

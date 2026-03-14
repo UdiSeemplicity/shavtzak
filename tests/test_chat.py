@@ -2,7 +2,7 @@
 Tests for the AI chat assistant — tool functions and endpoint.
 
 Tool function tests use real DB queries (in-memory SQLite).
-Endpoint tests mock the Gemini API to avoid real API calls.
+Endpoint tests mock the Anthropic API to avoid real API calls.
 """
 
 import json
@@ -225,7 +225,7 @@ class TestChatEndpoint:
 
     def test_empty_message_returns_400(self, client, logged_in_admin, app):
         with app.app_context():
-            app.config['GEMINI_API_KEY'] = 'test-key'
+            app.config['ANTHROPIC_API_KEY'] = 'test-key'
             resp = client.post('/chat/message',
                                json={'message': ''},
                                content_type='application/json')
@@ -234,7 +234,7 @@ class TestChatEndpoint:
     def test_no_api_key_returns_503(self, client, logged_in_admin, app):
         with app.app_context():
             # Ensure no API key
-            app.config['GEMINI_API_KEY'] = None
+            app.config['ANTHROPIC_API_KEY'] = None
             resp = client.post('/chat/message',
                                json={'message': 'test'},
                                content_type='application/json')
@@ -243,27 +243,21 @@ class TestChatEndpoint:
     @patch('app.services.ai_chat._get_client')
     def test_simple_message_returns_reply(self, mock_get_client, client, logged_in_admin, app):
         with app.app_context():
-            app.config['GEMINI_API_KEY'] = 'test-key'
+            app.config['ANTHROPIC_API_KEY'] = 'test-key'
 
-            # Mock Gemini response — simple text, no tool use
+            # Mock Claude response — simple text, no tool use
             mock_client = MagicMock()
             mock_get_client.return_value = mock_client
 
-            # Build mock response: no function calls, just text
-            mock_text_part = MagicMock()
-            mock_text_part.function_call = None
-
-            mock_content = MagicMock()
-            mock_content.parts = [mock_text_part]
-
-            mock_candidate = MagicMock()
-            mock_candidate.content = mock_content
+            mock_text_block = MagicMock()
+            mock_text_block.type = 'text'
+            mock_text_block.text = 'שלום! אני כאן לעזור.'
 
             mock_response = MagicMock()
-            mock_response.candidates = [mock_candidate]
-            mock_response.text = 'שלום! אני כאן לעזור.'
+            mock_response.stop_reason = 'end_turn'
+            mock_response.content = [mock_text_block]
 
-            mock_client.models.generate_content.return_value = mock_response
+            mock_client.messages.create.return_value = mock_response
 
             resp = client.post('/chat/message',
                                json={'message': 'שלום'},
@@ -275,9 +269,9 @@ class TestChatEndpoint:
 
     @patch('app.services.ai_chat._get_client')
     def test_tool_use_flow(self, mock_get_client, client, logged_in_admin, db, mahlaka, app):
-        """Test that tool calls are executed and results returned to Gemini."""
+        """Test that tool calls are executed and results returned to Claude."""
         with app.app_context():
-            app.config['GEMINI_API_KEY'] = 'test-key'
+            app.config['ANTHROPIC_API_KEY'] = 'test-key'
 
             # Create test data
             make_soldier(db, mahlaka, first='Test', last='Soldier')
@@ -286,39 +280,31 @@ class TestChatEndpoint:
             mock_client = MagicMock()
             mock_get_client.return_value = mock_client
 
-            # First response: Gemini requests a function call
-            mock_fc = MagicMock()
-            mock_fc.name = 'get_soldiers_status'
-            mock_fc.args = {}
-
-            mock_fc_part = MagicMock()
-            mock_fc_part.function_call = mock_fc
-
-            mock_content_1 = MagicMock()
-            mock_content_1.parts = [mock_fc_part]
-
-            mock_candidate_1 = MagicMock()
-            mock_candidate_1.content = mock_content_1
+            # First response: Claude requests a tool call
+            mock_tool_block = MagicMock()
+            mock_tool_block.type = 'tool_use'
+            mock_tool_block.id = 'tool_123'
+            mock_tool_block.name = 'get_soldiers_status'
+            mock_tool_block.input = {}
+            mock_tool_block.model_dump.return_value = {
+                'type': 'tool_use', 'id': 'tool_123',
+                'name': 'get_soldiers_status', 'input': {},
+            }
 
             mock_response_1 = MagicMock()
-            mock_response_1.candidates = [mock_candidate_1]
-            mock_response_1.text = None  # No text yet, just function call
+            mock_response_1.stop_reason = 'tool_use'
+            mock_response_1.content = [mock_tool_block]
 
-            # Second response: Gemini returns text after seeing tool result
-            mock_text_part = MagicMock()
-            mock_text_part.function_call = None
-
-            mock_content_2 = MagicMock()
-            mock_content_2.parts = [mock_text_part]
-
-            mock_candidate_2 = MagicMock()
-            mock_candidate_2.content = mock_content_2
+            # Second response: Claude returns text after seeing tool result
+            mock_text_block = MagicMock()
+            mock_text_block.type = 'text'
+            mock_text_block.text = 'יש חייל אחד פעיל: Test Soldier'
 
             mock_response_2 = MagicMock()
-            mock_response_2.candidates = [mock_candidate_2]
-            mock_response_2.text = 'יש חייל אחד פעיל: Test Soldier'
+            mock_response_2.stop_reason = 'end_turn'
+            mock_response_2.content = [mock_text_block]
 
-            mock_client.models.generate_content.side_effect = [mock_response_1, mock_response_2]
+            mock_client.messages.create.side_effect = [mock_response_1, mock_response_2]
 
             resp = client.post('/chat/message',
                                json={'message': 'מי החיילים?'},
@@ -326,12 +312,12 @@ class TestChatEndpoint:
             assert resp.status_code == 200
             data = resp.get_json()
             assert 'Test Soldier' in data['reply']
-            # Verify Gemini was called twice (initial + after tool result)
-            assert mock_client.models.generate_content.call_count == 2
+            # Verify Claude was called twice (initial + after tool result)
+            assert mock_client.messages.create.call_count == 2
 
     def test_viewer_can_access(self, client, logged_in_viewer, app):
         with app.app_context():
-            app.config['GEMINI_API_KEY'] = None
+            app.config['ANTHROPIC_API_KEY'] = None
             resp = client.post('/chat/message',
                                json={'message': 'test'},
                                content_type='application/json')
