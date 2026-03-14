@@ -1,0 +1,346 @@
+"""
+Tests for the AI chat assistant — tool functions and endpoint.
+
+Tool function tests use real DB queries (in-memory SQLite).
+Endpoint tests mock the Gemini API to avoid real API calls.
+"""
+
+import json
+import pytest
+from datetime import date, datetime, time, timedelta
+from unittest.mock import patch, MagicMock
+
+from app.models.soldier import Soldier, SoldierHomeLeave
+from app.models.shift import Shift
+from app.models.assignment import ShiftAssignment
+from app.models.mahlaka_config import get_config
+from app.services.ai_chat import (
+    get_soldiers_status,
+    get_soldier_details,
+    get_soldiers_on_leave,
+    get_soldier_shift_count,
+    get_shifts_for_date,
+    get_understaffed_shifts,
+    get_posts,
+    get_rest_violations,
+    get_weekly_summary,
+    get_scheduling_config,
+    _get_week_start,
+)
+from tests.conftest import (
+    make_soldier, make_guard_post, make_shift, make_assignment, next_sunday,
+)
+
+
+# ── Tool function unit tests ────────────────────────────────
+
+class TestGetSoldiersStatus:
+    def test_returns_active_soldiers(self, db, mahlaka, app):
+        with app.app_context():
+            s1 = make_soldier(db, mahlaka, first='Alice', last='A')
+            s2 = make_soldier(db, mahlaka, first='Bob', last='B', is_available=False)
+            s3 = make_soldier(db, mahlaka, first='Charlie', last='C', is_active=False)
+            db.session.commit()
+
+            result = get_soldiers_status(mahlaka.id)
+            names = [r['name'] for r in result]
+            assert 'Alice A' in names
+            assert 'Bob B' in names
+            assert 'Charlie C' not in names  # inactive
+            # Check availability flag
+            bob = next(r for r in result if r['name'] == 'Bob B')
+            assert bob['is_available'] is False
+
+
+class TestGetSoldierDetails:
+    def test_finds_by_partial_name(self, db, mahlaka, app):
+        with app.app_context():
+            s = make_soldier(db, mahlaka, first='David', last='Cohen')
+            post = make_guard_post(db, mahlaka)
+            shift = make_shift(db, post, date.today(), start_hour=10, duration=4)
+            make_assignment(db, shift, s)
+            db.session.commit()
+
+            result = get_soldier_details(mahlaka.id, 'David')
+            assert isinstance(result, list)
+            assert len(result) == 1
+            assert result[0]['name'] == 'David Cohen'
+            assert len(result[0]['recent_assignments']) == 1
+
+    def test_not_found(self, db, mahlaka, app):
+        with app.app_context():
+            result = get_soldier_details(mahlaka.id, 'NonExistent')
+            assert 'error' in result
+
+
+class TestGetSoldiersOnLeave:
+    def test_returns_soldiers_on_leave(self, db, mahlaka, app):
+        with app.app_context():
+            s = make_soldier(db, mahlaka, first='Leave', last='Guy')
+            today = date.today()
+            leave = SoldierHomeLeave(
+                soldier_id=s.id,
+                start_time=datetime.combine(today - timedelta(days=1), time(0, 0)),
+                end_time=datetime.combine(today + timedelta(days=2), time(0, 0)),
+            )
+            db.session.add(leave)
+            db.session.commit()
+
+            result = get_soldiers_on_leave(mahlaka.id, str(today))
+            assert len(result) == 1
+            assert result[0]['soldier_name'] == 'Leave Guy'
+
+
+class TestGetSoldierShiftCount:
+    def test_counts_shifts(self, db, mahlaka, app):
+        with app.app_context():
+            s = make_soldier(db, mahlaka, first='Counter', last='S')
+            post = make_guard_post(db, mahlaka)
+            today = date.today()
+            for i in range(3):
+                d = today - timedelta(days=i)
+                shift = make_shift(db, post, d, start_hour=10, duration=4)
+                make_assignment(db, shift, s)
+            db.session.commit()
+
+            result = get_soldier_shift_count(mahlaka.id, days=7)
+            counter = next(r for r in result if r['name'] == 'Counter S')
+            assert counter['total_shifts'] == 3
+            assert counter['guard_shifts'] == 3
+
+
+class TestGetShiftsForDate:
+    def test_returns_shifts_with_assignments(self, db, mahlaka, app):
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, name='Gate')
+            s = make_soldier(db, mahlaka, first='Guard', last='X')
+            today = date.today()
+            shift = make_shift(db, post, today, start_hour=14, duration=4)
+            make_assignment(db, shift, s)
+            db.session.commit()
+
+            result = get_shifts_for_date(mahlaka.id, str(today))
+            assert len(result) >= 1
+            gate_shift = next(r for r in result if r['post'] == 'Gate')
+            assert gate_shift['slots_filled'] == 1
+            assert gate_shift['assigned_soldiers'][0]['name'] == 'Guard X'
+
+
+class TestGetUnderstaffedShifts:
+    def test_detects_understaffed(self, db, mahlaka, app):
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, name='Short', soldiers_required=2)
+            s = make_soldier(db, mahlaka, first='Solo', last='S')
+            today = date.today()
+            shift = make_shift(db, post, today, start_hour=10, duration=4)
+            make_assignment(db, shift, s)  # 1 of 2 required
+            db.session.commit()
+
+            result = get_understaffed_shifts(
+                mahlaka.id,
+                date_from=str(today),
+                date_to=str(today),
+            )
+            assert len(result) == 1
+            assert result[0]['missing'] == 1
+
+
+class TestGetPosts:
+    def test_returns_active_posts(self, db, mahlaka, app):
+        with app.app_context():
+            make_guard_post(db, mahlaka, name='Active Post')
+            db.session.commit()
+
+            result = get_posts(mahlaka.id)
+            names = [p['name'] for p in result]
+            assert 'Active Post' in names
+
+
+class TestGetRestViolations:
+    def test_detects_insufficient_rest(self, db, mahlaka, app):
+        with app.app_context():
+            cfg = get_config(mahlaka.id)
+            cfg.minimum_rest_hours = 8
+            db.session.commit()
+
+            post = make_guard_post(db, mahlaka)
+            s = make_soldier(db, mahlaka, first='Tired', last='S')
+            today = date.today()
+            # Shift 1: 10:00-14:00
+            s1 = make_shift(db, post, today, start_hour=10, duration=4)
+            make_assignment(db, s1, s)
+            # Shift 2: 16:00-20:00 (only 2 hours rest)
+            s2 = make_shift(db, post, today, start_hour=16, duration=4)
+            make_assignment(db, s2, s)
+            db.session.commit()
+
+            ws = _get_week_start(today)
+            result = get_rest_violations(mahlaka.id, str(ws))
+            assert len(result) >= 1
+            violation = next(r for r in result if r['soldier'] == 'Tired S')
+            assert violation['rest_hours'] == 2.0
+
+
+class TestGetWeeklySummary:
+    def test_returns_summary(self, db, mahlaka, app):
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, soldiers_required=1)
+            s = make_soldier(db, mahlaka, first='Sum', last='S')
+            today = date.today()
+            shift = make_shift(db, post, today, start_hour=10, duration=4)
+            make_assignment(db, shift, s)
+            db.session.commit()
+
+            ws = _get_week_start(today)
+            result = get_weekly_summary(mahlaka.id, str(ws))
+            assert result['total_shifts'] >= 1
+            assert result['total_assigned'] >= 1
+            assert result['active_soldiers'] >= 1
+
+
+class TestGetSchedulingConfig:
+    def test_returns_config(self, db, mahlaka, app):
+        with app.app_context():
+            cfg = get_config(mahlaka.id)
+            cfg.night_start_hour = 23
+            cfg.night_end_hour = 5
+            db.session.commit()
+
+            result = get_scheduling_config(mahlaka.id)
+            assert result['night_start_hour'] == 23
+            assert result['night_end_hour'] == 5
+            assert 'minimum_rest_hours' in result
+
+
+# ── Endpoint tests ───────────────────────────────────────────
+
+class TestChatEndpoint:
+    def test_unauthenticated_redirects(self, client, app):
+        with app.app_context():
+            resp = client.post('/chat/message',
+                               json={'message': 'hello'},
+                               content_type='application/json')
+            # Flask-Login redirects to login page
+            assert resp.status_code == 302
+
+    def test_empty_message_returns_400(self, client, logged_in_admin, app):
+        with app.app_context():
+            app.config['GEMINI_API_KEY'] = 'test-key'
+            resp = client.post('/chat/message',
+                               json={'message': ''},
+                               content_type='application/json')
+            assert resp.status_code == 400
+
+    def test_no_api_key_returns_503(self, client, logged_in_admin, app):
+        with app.app_context():
+            # Ensure no API key
+            app.config['GEMINI_API_KEY'] = None
+            resp = client.post('/chat/message',
+                               json={'message': 'test'},
+                               content_type='application/json')
+            assert resp.status_code == 503
+
+    @patch('app.services.ai_chat._get_client')
+    def test_simple_message_returns_reply(self, mock_get_client, client, logged_in_admin, app):
+        with app.app_context():
+            app.config['GEMINI_API_KEY'] = 'test-key'
+
+            # Mock Gemini response — simple text, no tool use
+            mock_client = MagicMock()
+            mock_get_client.return_value = mock_client
+
+            # Build mock response: no function calls, just text
+            mock_text_part = MagicMock()
+            mock_text_part.function_call = None
+
+            mock_content = MagicMock()
+            mock_content.parts = [mock_text_part]
+
+            mock_candidate = MagicMock()
+            mock_candidate.content = mock_content
+
+            mock_response = MagicMock()
+            mock_response.candidates = [mock_candidate]
+            mock_response.text = 'שלום! אני כאן לעזור.'
+
+            mock_client.models.generate_content.return_value = mock_response
+
+            resp = client.post('/chat/message',
+                               json={'message': 'שלום'},
+                               content_type='application/json')
+            assert resp.status_code == 200
+            data = resp.get_json()
+            assert 'reply' in data
+            assert data['reply'] == 'שלום! אני כאן לעזור.'
+
+    @patch('app.services.ai_chat._get_client')
+    def test_tool_use_flow(self, mock_get_client, client, logged_in_admin, db, mahlaka, app):
+        """Test that tool calls are executed and results returned to Gemini."""
+        with app.app_context():
+            app.config['GEMINI_API_KEY'] = 'test-key'
+
+            # Create test data
+            make_soldier(db, mahlaka, first='Test', last='Soldier')
+            db.session.commit()
+
+            mock_client = MagicMock()
+            mock_get_client.return_value = mock_client
+
+            # First response: Gemini requests a function call
+            mock_fc = MagicMock()
+            mock_fc.name = 'get_soldiers_status'
+            mock_fc.args = {}
+
+            mock_fc_part = MagicMock()
+            mock_fc_part.function_call = mock_fc
+
+            mock_content_1 = MagicMock()
+            mock_content_1.parts = [mock_fc_part]
+
+            mock_candidate_1 = MagicMock()
+            mock_candidate_1.content = mock_content_1
+
+            mock_response_1 = MagicMock()
+            mock_response_1.candidates = [mock_candidate_1]
+            mock_response_1.text = None  # No text yet, just function call
+
+            # Second response: Gemini returns text after seeing tool result
+            mock_text_part = MagicMock()
+            mock_text_part.function_call = None
+
+            mock_content_2 = MagicMock()
+            mock_content_2.parts = [mock_text_part]
+
+            mock_candidate_2 = MagicMock()
+            mock_candidate_2.content = mock_content_2
+
+            mock_response_2 = MagicMock()
+            mock_response_2.candidates = [mock_candidate_2]
+            mock_response_2.text = 'יש חייל אחד פעיל: Test Soldier'
+
+            mock_client.models.generate_content.side_effect = [mock_response_1, mock_response_2]
+
+            resp = client.post('/chat/message',
+                               json={'message': 'מי החיילים?'},
+                               content_type='application/json')
+            assert resp.status_code == 200
+            data = resp.get_json()
+            assert 'Test Soldier' in data['reply']
+            # Verify Gemini was called twice (initial + after tool result)
+            assert mock_client.models.generate_content.call_count == 2
+
+    def test_viewer_can_access(self, client, logged_in_viewer, app):
+        with app.app_context():
+            app.config['GEMINI_API_KEY'] = None
+            resp = client.post('/chat/message',
+                               json={'message': 'test'},
+                               content_type='application/json')
+            # 503 (no API key) but NOT 403 — viewer has access
+            assert resp.status_code == 503
+
+    def test_clear_history(self, client, logged_in_admin, app):
+        with app.app_context():
+            resp = client.post('/chat/clear',
+                               content_type='application/json')
+            assert resp.status_code == 200
+            assert resp.get_json()['ok'] is True

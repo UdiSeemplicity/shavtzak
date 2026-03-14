@@ -6,6 +6,8 @@ class Config:
     SECRET_KEY = os.environ.get('SECRET_KEY', 'dev-secret-key')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     REMEMBER_COOKIE_DURATION = timedelta(days=90)
+    GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY')
+    AI_CHAT_MODEL = os.environ.get('AI_CHAT_MODEL', 'gemini-2.0-flash')
 
 
 class DevelopmentConfig(Config):

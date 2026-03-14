@@ -44,6 +44,7 @@ def create_app(config_name=None):
     from app.blueprints.validations import validations_bp
     from app.blueprints.mahlakas import mahlakas_bp
     from app.blueprints.audit import audit_bp
+    from app.blueprints.chat import chat_bp
 
     app.register_blueprint(auth_bp, url_prefix='/auth')
     app.register_blueprint(soldiers_bp, url_prefix='/soldiers')
@@ -56,6 +57,7 @@ def create_app(config_name=None):
     app.register_blueprint(validations_bp, url_prefix='/validations')
     app.register_blueprint(mahlakas_bp, url_prefix='/mahlakas')
     app.register_blueprint(audit_bp, url_prefix='/audit')
+    app.register_blueprint(chat_bp, url_prefix='/chat')
 
     @app.route('/')
     @login_required
