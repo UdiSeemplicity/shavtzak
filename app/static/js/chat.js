@@ -87,7 +87,7 @@
         clearBtn.addEventListener('click', async function () {
             await fetch('/chat/clear', {method: 'POST'});
             messages.innerHTML = '';
-            appendMessage('assistant', 'ההיסטוריה נמחקה. איך אפשר לעזור?');
+            appendMessage('assistant', 'ההיסטוריה נמחקה. מלכישוע כאן לעזור! 🐒');
         });
     }
 })();

@@ -2847,20 +2847,28 @@ h3 {
 }
 
 .chat-toggle {
-    width: 56px;
-    height: 56px;
+    width: 60px;
+    height: 60px;
     border-radius: 50%;
-    background: #2563eb;
-    color: white;
-    border: none;
-    font-size: 24px;
+    background: white;
+    border: 3px solid #2563eb;
+    padding: 0;
     cursor: pointer;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-    transition: background 0.2s;
+    transition: transform 0.2s, box-shadow 0.2s;
+    overflow: hidden;
 }
 
 .chat-toggle:hover {
-    background: #1d4ed8;
+    transform: scale(1.1);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+
+.chat-toggle-avatar {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
 }
 
 .chat-panel {
@@ -2885,6 +2893,15 @@ h3 {
     justify-content: space-between;
     align-items: center;
     font-weight: 500;
+}
+
+.chat-header-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    object-fit: cover;
+    margin-left: 8px;
+    border: 2px solid rgba(255, 255, 255, 0.3);
 }
 
 .chat-header-actions {
@@ -3026,8 +3043,7 @@ h3 {
     }
 
     .chat-toggle {
-        width: 48px;
-        height: 48px;
-        font-size: 20px;
+        width: 52px;
+        height: 52px;
     }
 }

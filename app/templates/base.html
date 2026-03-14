@@ -60,10 +60,13 @@
 
     {% if current_user.is_authenticated %}
     <div id="chat-widget" class="chat-widget">
-        <button id="chat-toggle" class="chat-toggle" title="עוזר AI">💬</button>
+        <button id="chat-toggle" class="chat-toggle" title="מלכישוע">
+            <img src="{{ url_for('static', filename='images/malkishua.jpg') }}" alt="מלכישוע" class="chat-toggle-avatar">
+        </button>
         <div id="chat-panel" class="chat-panel" style="display:none;">
             <div class="chat-header">
-                <span>עוזר שבצ"ק</span>
+                <img src="{{ url_for('static', filename='images/malkishua.jpg') }}" alt="מלכישוע" class="chat-header-avatar">
+                <span>מלכישוע</span>
                 <div class="chat-header-actions">
                     <button id="chat-clear" class="chat-clear-btn" title="נקה היסטוריה">נקה</button>
                     <button id="chat-close" class="chat-close" title="סגור">&times;</button>
@@ -71,7 +74,7 @@
             </div>
             <div id="chat-messages" class="chat-messages"></div>
             <div class="chat-input-row">
-                <input id="chat-input" type="text" placeholder="שאל על לוח המשמרות..." autocomplete="off" dir="rtl">
+                <input id="chat-input" type="text" placeholder="שאל את מלכישוע..." autocomplete="off" dir="rtl">
                 <button id="chat-send">שלח</button>
             </div>
         </div>
