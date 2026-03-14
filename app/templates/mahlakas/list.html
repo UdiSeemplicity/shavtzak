@@ -67,6 +67,11 @@
                           style="display:inline">
                         <button type="submit" class="btn btn-sm">שלח שוב</button>
                     </form>
+                    {% else %}
+                    <form method="POST" action="{{ url_for('mahlakas.reset_password', user_id=user.id) }}"
+                          style="display:inline" onsubmit="return confirm('לאפס סיסמה למשתמש {{ user.username }}?')">
+                        <button type="submit" class="btn btn-sm">איפוס סיסמה</button>
+                    </form>
                     {% endif %}
                     <form method="POST" action="{{ url_for('mahlakas.delete_user', user_id=user.id) }}"
                           style="display:inline" onsubmit="return confirm('למחוק את המשתמש {{ user.username }}?')">

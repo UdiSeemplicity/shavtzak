@@ -102,3 +102,34 @@ class TestAuditIntegration:
             entries = AuditLog.query.filter_by(action='user.invite').all()
             assert len(entries) == 1
             assert 'inviteaudit' in entries[0].details
+
+
+class TestResetPassword:
+    def test_reset_password_generates_link(self, client, logged_in_admin, db, mahlaka, app):
+        """Admin can reset another user's password and get an invitation link."""
+        from app.models.user import User
+        with app.app_context():
+            u = User(username='resetme', role='viewer', display_name='Reset Me',
+                     mahlaka_id=mahlaka.id, invitation_accepted=True)
+            u.set_password('oldpass')
+            db.session.add(u)
+            db.session.commit()
+            uid = u.id
+
+        resp = client.post(f'/mahlakas/users/{uid}/reset-password')
+        assert resp.status_code == 200
+        assert 'קישור הזמנה' in resp.data.decode() or 'invite' in resp.data.decode().lower()
+
+        with app.app_context():
+            u = User.query.get(uid)
+            assert u.invitation_accepted is False
+
+            entries = AuditLog.query.filter_by(action='user.reset_password').all()
+            assert len(entries) == 1
+
+    def test_cannot_reset_own_password(self, client, logged_in_admin, app):
+        """Admin cannot reset their own password."""
+        resp = client.post(f'/mahlakas/users/{logged_in_admin.id}/reset-password',
+                           follow_redirects=True)
+        assert resp.status_code == 200
+        assert 'לא ניתן' in resp.data.decode()

@@ -158,6 +158,28 @@ def unlink_soldier(user_id):
     return redirect(url_for('mahlakas.list_mahlakas'))
 
 
+@mahlakas_bp.route('/users/<int:user_id>/reset-password', methods=['POST'])
+def reset_password(user_id):
+    """Reset a user's password by generating a new invitation link."""
+    user = User.query.get_or_404(user_id)
+    if user.id == current_user.id:
+        flash('לא ניתן לאפס סיסמה לעצמך', 'error')
+        return redirect(url_for('mahlakas.list_mahlakas'))
+
+    user.invitation_accepted = False
+    user.invited_at = datetime.now(timezone.utc)
+    log_action('user.reset_password', 'user', user.id,
+               f'איפוס סיסמה למשתמש: {user.username}')
+    db.session.commit()
+
+    token = generate_invitation_token(user.id)
+    invite_url = url_for('auth.accept_invite', token=token, _external=True)
+
+    flash(f'סיסמה אופסה עבור {user.display_name}', 'success')
+    return render_template('mahlakas/invite_success.html',
+                           soldier=user.soldier, invite_url=invite_url)
+
+
 @mahlakas_bp.route('/users/<int:user_id>/delete', methods=['POST'])
 def delete_user(user_id):
     """Delete a user (cannot delete yourself)."""
