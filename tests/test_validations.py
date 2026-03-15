@@ -21,8 +21,6 @@ class TestSettings:
     def test_save_settings(self, client, logged_in_admin, db, mahlaka, app):
         with app.app_context():
             resp = client.post('/validations/save-settings', data={
-                'minimum_rest_hours': '10',
-                'fallback_rest_hours': '5',
                 'fairness_window_days': '3',
                 'history_window_days': '14',
                 'weight_total_shifts': '12.0',
@@ -37,25 +35,19 @@ class TestSettings:
                 'concentration_threshold': '90',
                 'imbalance_threshold': '4',
                 # Checkboxes present = True
-                'standby_counts_as_rest': 'on',
                 'enable_driver_reservation': 'on',
                 'enable_minimum_coverage': 'on',
             }, follow_redirects=True)
             assert resp.status_code == 200
 
             cfg = get_config(mahlaka.id)
-            assert cfg.minimum_rest_hours == 10
-            assert cfg.fallback_rest_hours == 5
             assert cfg.fairness_window_days == 3
-            assert cfg.standby_counts_as_rest is True
             assert cfg.enable_driver_reservation is True
 
     def test_save_settings_unchecked_booleans(self, client, logged_in_admin, db, mahlaka, app):
         with app.app_context():
             # Checkboxes NOT present = False
             resp = client.post('/validations/save-settings', data={
-                'minimum_rest_hours': '8',
-                'fallback_rest_hours': '6',
                 'fairness_window_days': '2',
                 'history_window_days': '11',
                 'weight_total_shifts': '10.0',
@@ -74,7 +66,6 @@ class TestSettings:
             assert resp.status_code == 200
 
             cfg = get_config(mahlaka.id)
-            assert cfg.standby_counts_as_rest is False
             assert cfg.enable_driver_reservation is False
             assert cfg.enable_minimum_coverage is False
 
@@ -82,7 +73,7 @@ class TestSettings:
         with app.app_context():
             # Modify
             cfg = get_config(mahlaka.id)
-            cfg.minimum_rest_hours = 99
+            cfg.fairness_window_days = 99
             db.session.commit()
 
             # Reset
@@ -91,7 +82,7 @@ class TestSettings:
             assert resp.status_code == 200
 
             cfg2 = get_config(mahlaka.id)
-            assert cfg2.minimum_rest_hours == DEFAULTS['minimum_rest_hours']
+            assert cfg2.fairness_window_days == DEFAULTS['fairness_window_days']
 
 
 class TestRoleManagement:

@@ -126,13 +126,14 @@
     <!-- Rest Violations -->
     {% if rest_violations %}
     <div class="summary-section">
-        <h3>הפרות מנוחה (פחות מ-{{ 8 }} שעות)</h3>
+        <h3>הפרות מנוחה (פחות ממשך המשמרת הקודמת)</h3>
         <div class="table-responsive">
             <table class="summary-table violations-table">
                 <thead>
                     <tr>
                         <th>חייל</th>
                         <th>מנוחה</th>
+                        <th>נדרש</th>
                         <th>ממשמרת</th>
                         <th>למשמרת</th>
                     </tr>
@@ -142,6 +143,7 @@
                     <tr>
                         <td>{{ v.name }}</td>
                         <td><span class="rest-badge">{{ v.rest_hours }} שעות</span></td>
+                        <td>{{ v.required_rest }} שעות</td>
                         <td>{{ v.from_post }} ({{ v.from_end }})</td>
                         <td>{{ v.to_post }} ({{ v.to_start }})</td>
                     </tr>

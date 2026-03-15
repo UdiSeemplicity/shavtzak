@@ -303,7 +303,6 @@ def index():
     # ── Scoring params (from per-mahlaka config) ──
     cfg = get_config(current_user.mahlaka_id)
     scoring_params = [
-        {'name': 'minimum_rest_hours', 'value': cfg.minimum_rest_hours, 'desc': 'שעות מנוחה מינימלית בין משמרות'},
         {'name': 'history_window_days', 'value': cfg.history_window_days, 'desc': 'ימים אחורה לחישוב עומס'},
         {'name': 'weight_total_shifts', 'value': cfg.weight_total_shifts, 'desc': 'עונש לכל משמרת בהיסטוריה'},
         {'name': 'weight_type_shifts', 'value': cfg.weight_type_shifts, 'desc': 'עונש לכל משמרת מאותו סוג (שמירה/סיור)'},
@@ -346,10 +345,7 @@ def index():
 def save_settings():
     """Save scheduling settings from the validations page."""
     cfg = get_config(current_user.mahlaka_id)
-    cfg.minimum_rest_hours = int(request.form.get('minimum_rest_hours', 8))
-    cfg.fallback_rest_hours = int(request.form.get('fallback_rest_hours', 6))
     cfg.fairness_window_days = int(request.form.get('fairness_window_days', 2))
-    cfg.standby_counts_as_rest = 'standby_counts_as_rest' in request.form
     cfg.enable_driver_reservation = 'enable_driver_reservation' in request.form
     cfg.enable_minimum_coverage = 'enable_minimum_coverage' in request.form
     cfg.history_window_days = int(request.form.get('history_window_days', 11))

@@ -106,19 +106,11 @@
 <div class="rules-grid">
     <div class="rules-card">
         <form method="POST" action="{{ url_for('validations.save_settings') }}">
+            <div style="background:#1e293b; border:1px solid #334155; border-radius:8px; padding:0.75rem 1rem; margin-bottom:1rem;">
+                <strong style="color:#60a5fa;">⏱️ מנוחה דינמית:</strong>
+                <span style="color:#94a3b8;">חייל חייב לנוח לפחות כמספר שעות המשמרת הקודמת שלו. כוננות תמיד נחשבת מנוחה.</span>
+            </div>
             <div class="form-row" style="gap:1.5rem; flex-wrap:wrap;">
-                <div class="form-group" style="margin-bottom:0; min-width:140px;">
-                    <label for="minimum_rest_hours">שעות מנוחה מינימלית</label>
-                    <input type="number" id="minimum_rest_hours" name="minimum_rest_hours"
-                           min="1" max="24" value="{{ config.minimum_rest_hours }}" style="width:80px;">
-                    <small style="color:#6b7280;">ברירת מחדל: 8</small>
-                </div>
-                <div class="form-group" style="margin-bottom:0; min-width:140px;">
-                    <label for="fallback_rest_hours">שעות מנוחה fallback</label>
-                    <input type="number" id="fallback_rest_hours" name="fallback_rest_hours"
-                           min="1" max="24" value="{{ config.fallback_rest_hours }}" style="width:80px;">
-                    <small style="color:#6b7280;">כשאין חייל עם מנוחה מלאה (ברירת מחדל: 6)</small>
-                </div>
                 <div class="form-group" style="margin-bottom:0; min-width:140px;">
                     <label for="fairness_window_days">חלון שוויוניות (ימים)</label>
                     <input type="number" id="fairness_window_days" name="fairness_window_days"
@@ -127,12 +119,6 @@
                 </div>
             </div>
             <div class="form-row" style="gap:2rem; flex-wrap:wrap; margin-top:1rem;">
-                <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer;">
-                    <input type="checkbox" name="standby_counts_as_rest"
-                           {{ 'checked' if config.standby_counts_as_rest else '' }}>
-                    כוננות נחשבת מנוחה
-                    <small style="color:#6b7280;">(מנוחה נמדדת מסוף הסיור)</small>
-                </label>
                 <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer;">
                     <input type="checkbox" name="enable_driver_reservation"
                            {{ 'checked' if config.enable_driver_reservation else '' }}>
@@ -226,9 +212,9 @@
         <ol class="rules-steps">
             <li><strong>מילוי בסיסי:</strong> לכל משמרת שצריכה חיילים — שבץ חייל זמין (פעיל, זמין, לא בבית)</li>
             <li><strong>מניעת חפיפה:</strong> חייל לא ישובץ למשמרת שחופפת בזמן למשמרת שכבר שובץ אליה</li>
-            <li><strong>מנוחה מינימלית:</strong> {{ config.minimum_rest_hours }} שעות מנוחה בין משמרות. {% if config.standby_counts_as_rest %}כוננות נחשבת מנוחה (המנוחה נמדדת מסוף הסיור).{% else %}כוננות לא נחשבת מנוחה.{% endif %} אם אין חייל עם {{ config.minimum_rest_hours }} שעות — fallback ל-{{ config.fallback_rest_hours }} שעות</li>
+            <li><strong>מנוחה דינמית:</strong> חייל חייב לנוח לפחות כמספר שעות המשמרת הקודמת שלו (למשל: אחרי סיור 8 שעות — נדרשות 8 שעות מנוחה, אחרי שמירה 4 שעות — נדרשות 4 שעות). כוננות תמיד נחשבת מנוחה.</li>
             <li><strong>חסימת תפקיד מעמדה:</strong> לפי הגדרת חסימות בכל עמדה</li>
-            <li><strong>שוויוניות חלון קצר:</strong> מבין המועמדים הזמינים, נבחר החייל עם הכי מעט משמרות ב-{{ config.fairness_window_days }} ימים האחרונים</li>
+            <li><strong>שוויוניות חלון קצר:</strong> מבין המועמדים הזמינים, נבחר החייל עם הכי מעט משמרות ושעות ב-{{ config.fairness_window_days }} ימים האחרונים (ניקוד = מספר משמרות + שעות × 0.5)</li>
             <li><strong>חסימות חיילים:</strong> חייל עם חסימת זמינות לא ישובץ בזמנים שנחסמו</li>
             <li><strong>שמירת נהגים:</strong> {{ 'פעיל' if config.enable_driver_reservation else 'כבוי' }} — נהגים לא יבזבזו על משבצות חייל אם יש צורך בנהגים בסיורים</li>
             <li><strong>התאמת תפקיד:</strong> בסיור — נהג/מפקד/חייל לפי דרישות העמדה</li>

@@ -358,16 +358,17 @@ def get_posts(mahlaka_id):
 
 
 def get_rest_violations(mahlaka_id, week_start=None):
-    """Find soldiers with insufficient rest between consecutive shifts."""
+    """Find soldiers with insufficient rest between consecutive shifts.
+
+    Dynamic rest: rest needed = duration of the previous non-standby shift.
+    Standby is always treated as rest (resets required rest).
+    """
     ws = _parse_date(week_start)
     if ws is None:
         ws = _get_week_start()
     we = ws + timedelta(days=7)
 
-    cfg = get_config(mahlaka_id)
-    min_rest = cfg.minimum_rest_hours if cfg else 8
-
-    # Get all assignments for the week, ordered by soldier + time
+    # Get ALL assignments (including standby) ordered by soldier + time
     assignments = (
         ShiftAssignment.query
         .join(Shift)
@@ -375,7 +376,6 @@ def get_rest_violations(mahlaka_id, week_start=None):
             ShiftAssignment.status == 'assigned',
             Shift.date >= ws,
             Shift.date < we,
-            Shift.shift_type != 'standby',
         )
         .order_by(ShiftAssignment.soldier_id, Shift.start_time)
         .all()
@@ -388,20 +388,30 @@ def get_rest_violations(mahlaka_id, week_start=None):
 
     violations = []
     for soldier_id, assigns in soldier_shifts.items():
-        for i in range(1, len(assigns)):
-            prev_end = assigns[i - 1].shift.end_time
-            curr_start = assigns[i].shift.start_time
-            rest_hours = (curr_start - prev_end).total_seconds() / 3600
-            if rest_hours < min_rest:
-                violations.append({
-                    'soldier': assigns[i].soldier.full_name,
-                    'rest_hours': round(rest_hours, 1),
-                    'from_post': assigns[i - 1].shift.post.name,
-                    'from_end': _fmt_time(prev_end),
-                    'to_post': assigns[i].shift.post.name,
-                    'to_start': _fmt_time(curr_start),
-                    'date': str(assigns[i].shift.date),
-                })
+        last_non_standby_duration = None
+        last_non_standby_end = None
+        for a in assigns:
+            s = a.shift
+            if s.shift_type == 'standby':
+                # Standby is rest — clears required rest
+                last_non_standby_duration = None
+                last_non_standby_end = None
+                continue
+            if last_non_standby_duration is not None and last_non_standby_end is not None:
+                rest_hours = (s.start_time - last_non_standby_end).total_seconds() / 3600
+                if rest_hours < last_non_standby_duration:
+                    violations.append({
+                        'soldier': a.soldier.full_name,
+                        'rest_hours': round(rest_hours, 1),
+                        'required_rest': round(last_non_standby_duration, 1),
+                        'from_end': _fmt_time(last_non_standby_end),
+                        'to_post': s.post.name,
+                        'to_start': _fmt_time(s.start_time),
+                        'date': str(s.date),
+                    })
+            # Track this shift
+            last_non_standby_duration = (s.end_time - s.start_time).total_seconds() / 3600
+            last_non_standby_end = s.end_time
     return violations
 
 
@@ -471,12 +481,12 @@ def get_scheduling_config(mahlaka_id):
     if not cfg:
         return {'error': 'לא נמצאה הגדרה'}
     return {
-        'minimum_rest_hours': cfg.minimum_rest_hours,
-        'fallback_rest_hours': cfg.fallback_rest_hours,
+        'rest_rule': 'דינמית — מנוחה נדרשת = משך המשמרת הקודמת (כוננות תמיד נחשבת מנוחה)',
         'fairness_window_days': cfg.fairness_window_days,
+        'fairness_scoring': 'מספר משמרות + שעות × 0.5',
         'night_start_hour': cfg.night_start_hour,
         'night_end_hour': cfg.night_end_hour,
-        'standby_counts_as_rest': cfg.standby_counts_as_rest,
+        'standby_is_rest': True,
         'enable_driver_reservation': cfg.enable_driver_reservation,
         'enable_minimum_coverage': cfg.enable_minimum_coverage,
         'complaints_contact': cfg.complaints_contact,

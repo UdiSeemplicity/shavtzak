@@ -158,18 +158,15 @@ class TestGetPosts:
 
 class TestGetRestViolations:
     def test_detects_insufficient_rest(self, db, mahlaka, app):
+        """Dynamic rest: 4h shift needs 4h rest. 2h rest is a violation."""
         with app.app_context():
-            cfg = get_config(mahlaka.id)
-            cfg.minimum_rest_hours = 8
-            db.session.commit()
-
             post = make_guard_post(db, mahlaka)
             s = make_soldier(db, mahlaka, first='Tired', last='S')
             today = date.today()
-            # Shift 1: 10:00-14:00
+            # Shift 1: 10:00-14:00 (4h shift)
             s1 = make_shift(db, post, today, start_hour=10, duration=4)
             make_assignment(db, s1, s)
-            # Shift 2: 16:00-20:00 (only 2 hours rest)
+            # Shift 2: 16:00-20:00 (only 2h rest, needs 4h)
             s2 = make_shift(db, post, today, start_hour=16, duration=4)
             make_assignment(db, s2, s)
             db.session.commit()
@@ -179,6 +176,57 @@ class TestGetRestViolations:
             assert len(result) >= 1
             violation = next(r for r in result if r['soldier'] == 'Tired S')
             assert violation['rest_hours'] == 2.0
+            assert violation['required_rest'] == 4.0
+
+    def test_sufficient_rest_no_violation(self, db, mahlaka, app):
+        """4h shift + 5h rest = no violation (5 >= 4)."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka)
+            s = make_soldier(db, mahlaka, first='Rested', last='S')
+            today = date.today()
+            # Shift 1: 08:00-12:00 (4h shift)
+            s1 = make_shift(db, post, today, start_hour=8, duration=4)
+            make_assignment(db, s1, s)
+            # Shift 2: 17:00-21:00 (5h rest >= 4h required)
+            s2 = make_shift(db, post, today, start_hour=17, duration=4)
+            make_assignment(db, s2, s)
+            db.session.commit()
+
+            ws = _get_week_start(today)
+            result = get_rest_violations(mahlaka.id, str(ws))
+            rested_violations = [r for r in result if r['soldier'] == 'Rested S']
+            assert len(rested_violations) == 0
+
+    def test_standby_clears_rest_requirement(self, db, mahlaka, app):
+        """Standby between shifts resets required rest — no violation."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka)
+            s = make_soldier(db, mahlaka, first='Standby', last='S')
+            today = date.today()
+            # Shift 1: 08:00-16:00 (8h guard)
+            s1 = make_shift(db, post, today, start_hour=8, duration=8)
+            make_assignment(db, s1, s)
+            # Standby: 17:00-21:00
+            from app.models.post import Post
+            from datetime import time as dt_time
+            standby_post = Post(name='StandbyP', post_type='standby',
+                                mahlaka_id=post.mahlaka_id,
+                                is_active=True, soldiers_required=1,
+                                shift_duration_hours=4,
+                                shift_start_time=dt_time(17, 0))
+            db.session.add(standby_post)
+            db.session.flush()
+            s_standby = make_shift(db, standby_post, today, start_hour=17, duration=4)
+            make_assignment(db, s_standby, s)
+            # Shift 2: 22:00-02:00 (only 6h after patrol end, but standby resets)
+            s2 = make_shift(db, post, today, start_hour=22, duration=4)
+            make_assignment(db, s2, s)
+            db.session.commit()
+
+            ws = _get_week_start(today)
+            result = get_rest_violations(mahlaka.id, str(ws))
+            standby_violations = [r for r in result if r['soldier'] == 'Standby S']
+            assert len(standby_violations) == 0
 
 
 class TestGetWeeklySummary:
@@ -209,7 +257,8 @@ class TestGetSchedulingConfig:
             result = get_scheduling_config(mahlaka.id)
             assert result['night_start_hour'] == 23
             assert result['night_end_hour'] == 5
-            assert 'minimum_rest_hours' in result
+            assert 'rest_rule' in result
+            assert result['standby_is_rest'] is True
 
 
 # ── Endpoint tests ───────────────────────────────────────────

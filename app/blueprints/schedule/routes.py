@@ -371,28 +371,43 @@ def weekly_summary():
     min_shifts = min(shift_counts_excl_sambatz) if shift_counts_excl_sambatz else 0
     max_shifts = max(shift_counts_excl_sambatz) if shift_counts_excl_sambatz else 0
 
-    # --- Rest violations ---
+    # --- Rest violations (dynamic: rest needed = previous shift duration) ---
     rest_violations = []
     for sol in available:
         assgn = ShiftAssignment.query.join(Shift).filter(
             ShiftAssignment.soldier_id == sol.id,
             ShiftAssignment.status == 'assigned',
             Shift.date >= week_start, Shift.date < week_end,
-            Shift.shift_type != 'standby',
         ).order_by(Shift.start_time).all()
-        for i in range(len(assgn) - 1):
-            end_time = assgn[i].shift.end_time
-            start_time = assgn[i + 1].shift.start_time
-            rest_hours = (start_time - end_time).total_seconds() / 3600
-            if rest_hours < cfg.minimum_rest_hours:
-                rest_violations.append({
-                    'name': f"{sol.first_name} {sol.last_name}",
-                    'rest_hours': round(rest_hours, 1),
-                    'from_post': assgn[i].shift.post.name,
-                    'from_end': end_time.strftime('%d/%m %H:%M'),
-                    'to_post': assgn[i + 1].shift.post.name,
-                    'to_start': start_time.strftime('%d/%m %H:%M'),
-                })
+        last_non_standby_duration = None
+        for i in range(len(assgn)):
+            s = assgn[i].shift
+            if s.shift_type == 'standby':
+                # Standby is rest — clears required rest
+                last_non_standby_duration = None
+                continue
+            if last_non_standby_duration is not None and i > 0:
+                # Find rest gap from previous non-standby shift
+                prev_end = None
+                for j in range(i - 1, -1, -1):
+                    if assgn[j].shift.shift_type != 'standby':
+                        prev_end = assgn[j].shift.end_time
+                        break
+                if prev_end:
+                    rest_hours = (s.start_time - prev_end).total_seconds() / 3600
+                    required_rest = last_non_standby_duration
+                    if rest_hours < required_rest:
+                        rest_violations.append({
+                            'name': f"{sol.first_name} {sol.last_name}",
+                            'rest_hours': round(rest_hours, 1),
+                            'required_rest': round(required_rest, 1),
+                            'from_post': assgn[j].shift.post.name,
+                            'from_end': prev_end.strftime('%d/%m %H:%M'),
+                            'to_post': s.post.name,
+                            'to_start': s.start_time.strftime('%d/%m %H:%M'),
+                        })
+            # Track this shift's duration for next iteration
+            last_non_standby_duration = (s.end_time - s.start_time).total_seconds() / 3600
 
     # --- Patrol role check ---
     patrol_issues = []
@@ -433,7 +448,7 @@ def weekly_summary():
     if rest_violations:
         recommendations.append({
             'type': 'warning',
-            'text': f'{len(rest_violations)} הפרות מנוחה (פחות מ-{cfg.minimum_rest_hours} שעות) — מומלץ לבדוק ולהחליף ידנית',
+            'text': f'{len(rest_violations)} הפרות מנוחה (פחות ממשך המשמרת הקודמת) — מומלץ לבדוק ולהחליף ידנית',
         })
 
     if max_shifts - min_shifts > cfg.imbalance_threshold and shift_counts_excl_sambatz:
