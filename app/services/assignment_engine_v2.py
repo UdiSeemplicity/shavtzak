@@ -3,18 +3,19 @@ Assignment Engine V2 — built one constraint at a time.
 All parameters are configurable per-mahlaka via MahlakaConfig.
 
 Rule 1: Basic assignment with overlap prevention.
-Rule 2: Minimum rest between shifts (configurable hours + fallback).
+Rule 2: Dynamic rest — rest ≥ previous shift duration. Standby = rest.
 Rule 3: Post exclusions by role (configurable per post via excluded_roles).
-Rule 4: Short-window fairness (configurable window size in days).
+Rule 4: Short-window fairness (shift count + hours mix, random tiebreaker).
 Rule 5: Soldier constraints (unavailability).
 Rule 6: Driver reservation (can be toggled on/off).
-Rule 7: Standby counts as rest (configurable).
+Rule 7: Standby counts as rest (always — standby IS rest).
 Rule 8: Minimum coverage second pass (can be toggled on/off).
 Rule 9: Back-to-back night shift avoidance (configurable night hours).
 """
 
+import random
 from datetime import date, time, timedelta, datetime
-from typing import List, Dict, Optional, Set
+from typing import List, Dict, Optional, Set, Tuple
 
 from app.extensions import db
 from app.models.soldier import Soldier, SoldierConstraint
@@ -29,8 +30,6 @@ from app.services.assignment_engine import (
 )
 
 # Fallback defaults when no mahlaka config is available
-_DEFAULT_MIN_REST = 8
-_DEFAULT_FALLBACK_REST = 6
 _DEFAULT_NIGHT_START = 23
 _DEFAULT_NIGHT_END = 5
 
@@ -87,6 +86,16 @@ def _get_rest_hours(soldier_id: int, shift: Shift,
     return delta
 
 
+def _get_required_rest(soldier_id: int,
+                       last_shift_duration: Dict[int, Optional[float]]) -> float:
+    """Dynamic rest: soldier needs rest ≥ duration of their previous shift.
+    Returns 0 if no prior shift (fully rested) or last shift was standby (= rest)."""
+    duration = last_shift_duration.get(soldier_id)
+    if duration is None:
+        return 0  # no prior shift or last was standby — no rest needed
+    return duration
+
+
 def assign_week_v2(week_start: date, date_from: date = None, date_to: date = None,
                    post_ids: List[int] = None,
                    time_from: time = None, time_to: time = None,
@@ -131,10 +140,8 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
 
     # --- Load configurable parameters ---
     cfg = get_config(mahlaka_id) if mahlaka_id else None
-    min_rest = cfg.minimum_rest_hours if cfg else _DEFAULT_MIN_REST
-    fallback_rest = cfg.fallback_rest_hours if cfg else _DEFAULT_FALLBACK_REST
     fairness_days = cfg.fairness_window_days if cfg else 2
-    standby_is_rest = cfg.standby_counts_as_rest if cfg else True
+    tiebreaker_max = cfg.tiebreaker_max if cfg else 0.5
     driver_reservation_on = cfg.enable_driver_reservation if cfg else True
     coverage_pass_on = cfg.enable_minimum_coverage if cfg else True
     night_start = cfg.night_start_hour if cfg else _DEFAULT_NIGHT_START
@@ -185,14 +192,18 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
     assigned_intervals: Dict[int, List[tuple]] = {s.id: [] for s in soldiers}
 
     # --- Track last shift end for rest calculation ---
-    # When standby_is_rest: skip standby when tracking rest (rest measured from patrol end)
-    # When not standby_is_rest: include standby end_time (more restrictive)
+    # Standby is always rest — skip standby when tracking rest.
     last_shift_end: Dict[int, Optional[datetime]] = {s.id: None for s in soldiers}
 
-    # --- Rule 4: Track recent shift counts per soldier ---
-    # List of (shift_date) per soldier — we count shifts within a rolling window
-    # (configurable via fairness_window_days). Standby excluded.
+    # --- Track last shift duration for dynamic rest ---
+    # Rest required ≥ previous shift duration. None = no prior shift or last was standby.
+    last_shift_duration: Dict[int, Optional[float]] = {s.id: None for s in soldiers}
+
+    # --- Rule 4: Track recent shift counts and hours per soldier ---
+    # Lists per soldier — we count shifts + hours within a rolling window.
+    # Standby excluded from counts.
     recent_shift_dates: Dict[int, List[date]] = {s.id: [] for s in soldiers}
+    recent_shift_hours: Dict[int, List[Tuple[date, float]]] = {s.id: [] for s in soldiers}
 
     # --- Rule 9: Track which calendar nights each soldier has been assigned ---
     night_dates: Dict[int, Set[date]] = {s.id: set() for s in soldiers}
@@ -209,26 +220,38 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
         Shift.date < week_end,
         ShiftAssignment.status == 'assigned',
     ).all()
+    # Sort existing assignments by time so last_shift_end/duration reflect the latest
+    existing_assignments.sort(key=lambda ea: ea.shift.end_time)
     for ea in existing_assignments:
         assigned_pairs.add((ea.shift_id, ea.soldier_id))
         if ea.soldier_id in assigned_intervals:
             assigned_intervals[ea.soldier_id].append(
                 (ea.shift.start_time, ea.shift.end_time)
             )
-            # Track rest: when standby counts as rest, skip standby shifts
-            # so rest is measured from patrol end. Otherwise include standby end.
-            should_track = (ea.shift.shift_type != 'standby') or (not standby_is_rest)
-            if should_track:
+            # Track rest: standby is always rest — skip it for rest tracking.
+            is_standby = ea.shift.shift_type == 'standby'
+            if not is_standby:
                 shift_end = ea.shift.end_time
                 current = last_shift_end[ea.soldier_id]
                 if current is None or shift_end > current:
                     last_shift_end[ea.soldier_id] = shift_end
-            # Track recent dates (non-standby only)
-            if ea.shift.shift_type != 'standby' and ea.soldier_id in recent_shift_dates:
+                    # Track duration for dynamic rest
+                    duration = (ea.shift.end_time - ea.shift.start_time).total_seconds() / 3600
+                    last_shift_duration[ea.soldier_id] = duration
+            else:
+                # Standby is rest — clear the required rest for this soldier
+                if ea.soldier_id in last_shift_duration:
+                    current_end = last_shift_end.get(ea.soldier_id)
+                    if current_end is None or ea.shift.end_time > current_end:
+                        last_shift_duration[ea.soldier_id] = None
+            # Track recent dates + hours (non-standby only)
+            if not is_standby and ea.soldier_id in recent_shift_dates:
                 recent_shift_dates[ea.soldier_id].append(ea.shift.date)
+                duration = (ea.shift.end_time - ea.shift.start_time).total_seconds() / 3600
+                recent_shift_hours[ea.soldier_id].append((ea.shift.date, duration))
             # Rule 9: Track night dates
             if (ea.soldier_id in night_dates
-                    and ea.shift.shift_type != 'standby'
+                    and not is_standby
                     and _is_night_hour(ea.shift.start_time.hour, night_start, night_end)):
                 night_dates[ea.soldier_id].add(
                     _night_date_for(ea.shift.start_time, night_start)
@@ -305,12 +328,15 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                         # Rule 9: Back-to-back night check
                         had_prev_night = _had_previous_night(
                             soldier.id, shift, night_dates, night_start, night_end)
-                        # Rule 2: Rest check (configurable hours)
+                        # Rule 2: Dynamic rest — rest ≥ previous shift duration
                         rest = _get_rest_hours(soldier.id, shift, last_shift_end)
-                        if rest is not None:
-                            if rest < fallback_rest:
+                        required_rest = _get_required_rest(soldier.id, last_shift_duration)
+                        if rest is not None and required_rest > 0:
+                            # Hard minimum: at least half the required rest
+                            hard_min = required_rest * 0.5
+                            if rest < hard_min:
                                 continue
-                            elif rest < min_rest:
+                            elif rest < required_rest:
                                 if had_prev_night:
                                     consecutive_night.append(soldier)
                                 else:
@@ -338,19 +364,28 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                         expanded_roles, skip_driver_reservation=True
                     )
 
-                # Rule 4: Pick candidate with fewest shifts in recent window
-                # (configurable via fairness_window_days). Spreads load without vacation penalty.
+                # Rule 4: Pick candidate with lightest workload in recent window.
+                # Uses a mix of shift count + hours. Random tiebreaker for fairness.
                 # Soldiers restricted to this post get priority (they have no alternative).
                 shift_day = shift.date
                 window_days = {shift_day - timedelta(days=i) for i in range(fairness_days)}
 
-                def _recent_count(soldier_id):
-                    return sum(1 for d in recent_shift_dates.get(soldier_id, []) if d in window_days)
+                def _fairness_score(soldier_id):
+                    """Combined fairness: shift count + total hours.
+                    Lower = lighter workload = should be picked first."""
+                    count = sum(1 for d in recent_shift_dates.get(soldier_id, [])
+                                if d in window_days)
+                    hours = sum(h for d, h in recent_shift_hours.get(soldier_id, [])
+                                if d in window_days)
+                    # Mix: each shift counts as 1, each hour counts as 0.5
+                    # This means a 4h guard shift = 1 + 2 = 3, an 8h patrol = 1 + 4 = 5
+                    return count + hours * 0.5
 
                 def _sort_key(s):
                     # 0 = restricted to this post (priority), 1 = unrestricted
                     restricted_priority = 0 if s.restricted_to_post_id == shift.post_id else 1
-                    return (restricted_priority, _recent_count(s.id))
+                    return (restricted_priority, _fairness_score(s.id),
+                            random.random() * tiebreaker_max)
 
                 # Three-tier fallback: rested → fallback → consecutive-night
                 # Sort: restricted soldiers first, then fewest recent shifts
@@ -376,11 +411,14 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                     assigned_pairs.add((shift.id, best.id))
                     assigned_intervals[best.id].append((shift.start_time, shift.end_time))
 
-                    # Update last_shift_end for rest tracking
+                    # Update last_shift_end and duration for dynamic rest tracking
                     last_shift_end[best.id] = shift.end_time
+                    shift_hours = (shift.end_time - shift.start_time).total_seconds() / 3600
+                    last_shift_duration[best.id] = shift_hours
 
-                    # Rule 4: track this assignment's date
+                    # Rule 4: track this assignment's date and hours
                     recent_shift_dates[best.id].append(shift.date)
+                    recent_shift_hours[best.id].append((shift.date, shift_hours))
 
                     # Rule 9: track night date
                     if _is_night_hour(shift.start_time.hour, night_start, night_end):

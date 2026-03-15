@@ -1,5 +1,5 @@
 """
-Tests for the V2 assignment engine — all 8 rules.
+Tests for the V2 assignment engine — all 9 rules.
 
 Each test creates a minimal scenario to verify a single rule in isolation.
 """
@@ -12,7 +12,7 @@ from app.models.shift import Shift
 from app.models.assignment import ShiftAssignment
 from app.models.mahlaka_config import get_config
 from app.services.assignment_engine_v2 import (
-    assign_week_v2, _has_overlap, _get_rest_hours,
+    assign_week_v2, _has_overlap, _get_rest_hours, _get_required_rest,
     _is_night_hour, _night_date_for, _had_previous_night,
 )
 from tests.conftest import (
@@ -60,6 +60,18 @@ class TestHelpers:
             start_time = datetime(2025, 1, 1, 14, 0)
         result = _get_rest_hours(1, FakeShift(), {1: datetime(2025, 1, 1, 10, 0)})
         assert result == 4.0
+
+    def test_get_required_rest_no_prior(self):
+        result = _get_required_rest(1, {1: None})
+        assert result == 0  # No prior shift — no rest needed
+
+    def test_get_required_rest_after_4h(self):
+        result = _get_required_rest(1, {1: 4.0})
+        assert result == 4.0  # After 4h shift — need 4h rest
+
+    def test_get_required_rest_after_8h(self):
+        result = _get_required_rest(1, {1: 8.0})
+        assert result == 8.0  # After 8h shift — need 8h rest
 
 
 # ── Night shift helpers (unit tests) ─────────────────────────
@@ -241,59 +253,120 @@ class TestRule1NoOverlap:
             assert len(soldier_shifts) <= 1
 
 
-# ── Rule 2: Minimum rest hours ───────────────────────────────
+# ── Rule 2: Dynamic rest (rest ≥ previous shift duration) ────
 
-class TestRule2MinRest:
-    def test_respects_minimum_rest(self, db, mahlaka, app):
-        """Back-to-back shifts with < min_rest hours should be avoided."""
+class TestRule2DynamicRest:
+    def test_respects_dynamic_rest(self, db, mahlaka, app):
+        """After a 4h shift, soldier needs 4h rest (not 8h)."""
         with app.app_context():
             cfg = get_config(mahlaka.id)
-            cfg.minimum_rest_hours = 8
-            cfg.fallback_rest_hours = 6
-            cfg.enable_minimum_coverage = False  # Disable so coverage pass doesn't override
+            cfg.enable_minimum_coverage = False
             db.session.commit()
 
             post = make_guard_post(db, mahlaka, soldiers_required=1)
             soldier = make_soldier(db, mahlaka)
             week = _next_week()
 
-            # Shift 1: 14:00-18:00
+            # 4h shift: 14:00-18:00
             s1 = make_shift(db, post, week, start_hour=14, duration=4)
-            # Shift 2: 20:00-00:00 (only 2 hours rest — below fallback)
-            s2 = make_shift(db, post, week, start_hour=20, duration=4)
+            # 2h rest only (18:00→20:00) — below hard_min (4*0.5=2h) so rejected
+            s2 = make_shift(db, post, week, start_hour=19, duration=4)
             db.session.commit()
 
             assign_week_v2(week, mahlaka_id=mahlaka.id)
-            # Soldier should be in s1 but NOT s2 (only 2hr rest, below fallback_rest=6)
             a1 = ShiftAssignment.query.filter_by(shift_id=s1.id).first()
             a2 = ShiftAssignment.query.filter_by(shift_id=s2.id).first()
             assert a1 is not None
-            assert a2 is None  # Not enough rest
+            assert a2 is None  # Only 1h rest after 4h shift — below hard_min (2h)
 
-    def test_fallback_rest_allows_assignment(self, db, mahlaka, app):
-        """A soldier with rest between fallback and min_rest can be assigned as fallback."""
+    def test_short_guard_needs_less_rest(self, db, mahlaka, app):
+        """After a 4h guard, soldier is rested after 4h (not 8h)."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, soldiers_required=1)
+            soldier = make_soldier(db, mahlaka)
+            week = _next_week()
+
+            # 4h guard: 10:00-14:00
+            s_prior = make_shift(db, post, week, start_hour=10, duration=4)
+            make_assignment(db, s_prior, soldier)
+
+            # Next shift at 18:00 — 4h rest = exactly required rest for 4h shift
+            s_next = make_shift(db, post, week, start_hour=18, duration=4)
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+            a = ShiftAssignment.query.filter_by(shift_id=s_next.id).first()
+            assert a is not None  # 4h rest after 4h shift — fully rested
+
+    def test_long_patrol_needs_more_rest(self, db, mahlaka, app):
+        """After an 8h patrol, soldier needs 8h rest. Less than half = rejected."""
         with app.app_context():
             cfg = get_config(mahlaka.id)
-            cfg.minimum_rest_hours = 8
-            cfg.fallback_rest_hours = 6
+            cfg.enable_minimum_coverage = False
             db.session.commit()
 
             post = make_guard_post(db, mahlaka, soldiers_required=1)
             soldier = make_soldier(db, mahlaka)
             week = _next_week()
 
-            # Pre-assign to a shift ending at 14:00
-            s_prior = make_shift(db, post, week, start_hour=10, duration=4)
+            # 8h shift: 06:00-14:00
+            s_prior = make_shift(db, post, week, start_hour=6, duration=8)
             make_assignment(db, s_prior, soldier)
 
-            # Next shift at 21:00 — 7 hours rest (between 6 fallback and 8 min)
-            s_next = make_shift(db, post, week, start_hour=21, duration=3)
+            # Next shift at 17:00 — only 3h rest, needs 8h (hard_min = 4h)
+            s_next = make_shift(db, post, week, start_hour=17, duration=4)
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+            a = ShiftAssignment.query.filter_by(shift_id=s_next.id).first()
+            # 3h rest < hard_min (4h = 50% of 8h) — rejected
+            assert a is None
+
+    def test_fallback_rest_allows_assignment(self, db, mahlaka, app):
+        """A soldier with rest between hard_min and required can be assigned as fallback."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, soldiers_required=1)
+            soldier = make_soldier(db, mahlaka)
+            week = _next_week()
+
+            # 8h shift ending at 14:00
+            s_prior = make_shift(db, post, week, start_hour=6, duration=8)
+            make_assignment(db, s_prior, soldier)
+
+            # Next shift at 20:00 — 6h rest (between hard_min=4h and required=8h)
+            s_next = make_shift(db, post, week, start_hour=20, duration=4)
             db.session.commit()
 
             assign_week_v2(week, mahlaka_id=mahlaka.id)
             a = ShiftAssignment.query.filter_by(shift_id=s_next.id).first()
             # Should be assigned as fallback candidate (only candidate)
             assert a is not None
+
+    def test_standby_is_rest(self, db, mahlaka, app):
+        """After standby, soldier needs no rest — standby IS rest."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, soldiers_required=1)
+            soldier = make_soldier(db, mahlaka)
+            week = _next_week()
+
+            # Patrol 06:00-14:00
+            s_patrol = make_shift(db, post, week, start_hour=6, duration=8,
+                                  shift_type='patrol')
+            make_assignment(db, s_patrol, soldier)
+            # Standby 14:00-22:00 (after patrol)
+            s_standby = make_shift(db, post, week, start_hour=14, duration=8,
+                                   shift_type='standby', source_shift_id=s_patrol.id)
+            make_assignment(db, s_standby, soldier)
+
+            # Next shift at 22:00 — 0h rest after standby end, but standby = rest
+            # so rest is measured from patrol end (14:00) = 8h, and required rest
+            # from patrol = 8h → soldier is rested
+            s_next = make_shift(db, post, week, start_hour=22, duration=4)
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+            a = ShiftAssignment.query.filter_by(shift_id=s_next.id).first()
+            assert a is not None  # Standby was rest, soldier is available
 
 
 # ── Rule 3: Post exclusion by role ───────────────────────────
@@ -331,7 +404,7 @@ class TestRule3PostExclusion:
             assert a.soldier_id == soldier.id
 
 
-# ── Rule 4: Fairness window ─────────────────────────────────
+# ── Rule 4: Fairness window (shifts + hours mix) ─────────────
 
 class TestRule4Fairness:
     def test_spreads_across_soldiers(self, db, mahlaka, app):
@@ -339,8 +412,6 @@ class TestRule4Fairness:
         with app.app_context():
             cfg = get_config(mahlaka.id)
             cfg.fairness_window_days = 2
-            cfg.minimum_rest_hours = 4
-            cfg.fallback_rest_hours = 2
             db.session.commit()
 
             post = make_guard_post(db, mahlaka, soldiers_required=1)
@@ -361,6 +432,44 @@ class TestRule4Fairness:
             # Both soldiers should be used (one each)
             assigned_ids = {a1.soldier_id, a2.soldier_id}
             assert len(assigned_ids) == 2
+
+    def test_hours_fairness_prefers_lighter_hours(self, db, mahlaka, app):
+        """Soldier with fewer hours should be preferred even with same shift count."""
+        with app.app_context():
+            cfg = get_config(mahlaka.id)
+            cfg.fairness_window_days = 7
+            db.session.commit()
+
+            post = make_guard_post(db, mahlaka, soldiers_required=1)
+            heavy = make_soldier(db, mahlaka, first='Heavy', last='H')
+            light = make_soldier(db, mahlaka, first='Light', last='L')
+            week = _next_week()
+
+            # Heavy: one 8h shift pre-assigned
+            s_heavy = make_shift(db, post, week, start_hour=6, duration=8)
+            make_assignment(db, s_heavy, heavy)
+
+            # Light: one 4h shift pre-assigned
+            s_light = make_shift(db, post, week, start_hour=6, duration=4)
+            make_assignment(db, s_light, light)
+
+            # New shift next day — both have 1 shift, but Heavy has 8h vs Light's 4h
+            tuesday = week + timedelta(days=1)
+            s_new = make_shift(db, post, tuesday, start_hour=14, duration=4)
+            db.session.commit()
+
+            # Run multiple times — Light should be picked most of the time
+            # (random tiebreaker may occasionally pick Heavy)
+            light_picks = 0
+            for _ in range(10):
+                ShiftAssignment.query.filter_by(shift_id=s_new.id).delete()
+                db.session.commit()
+                assign_week_v2(week, mahlaka_id=mahlaka.id)
+                a = ShiftAssignment.query.filter_by(shift_id=s_new.id).first()
+                if a and a.soldier_id == light.id:
+                    light_picks += 1
+            # Light should be picked at least 7 out of 10 times
+            assert light_picks >= 7
 
 
 # ── Rule 5: Constraints (unavailability) ─────────────────────
@@ -416,8 +525,6 @@ class TestRule6DriverReservation:
         with app.app_context():
             cfg = get_config(mahlaka.id)
             cfg.enable_driver_reservation = True
-            cfg.minimum_rest_hours = 4
-            cfg.fallback_rest_hours = 2
             db.session.commit()
 
             patrol = make_patrol_post(db, mahlaka, name='Patrol',
@@ -434,18 +541,12 @@ class TestRule6DriverReservation:
             assert a.soldier_id == driver.id
 
 
-# ── Rule 7: Standby as rest ─────────────────────────────────
+# ── Rule 7: Standby is always rest ─────────────────────────
 
 class TestRule7StandbyRest:
-    def test_standby_counts_as_rest_true(self, db, mahlaka, app):
-        """When standby_counts_as_rest=True, rest measured from patrol end."""
+    def test_standby_is_rest(self, db, mahlaka, app):
+        """Standby is always rest — rest measured from patrol end, not standby end."""
         with app.app_context():
-            cfg = get_config(mahlaka.id)
-            cfg.standby_counts_as_rest = True
-            cfg.minimum_rest_hours = 8
-            cfg.fallback_rest_hours = 6
-            db.session.commit()
-
             post = make_guard_post(db, mahlaka, soldiers_required=1)
             soldier = make_soldier(db, mahlaka)
             week = _next_week()
@@ -458,14 +559,14 @@ class TestRule7StandbyRest:
             make_assignment(db, patrol, soldier)
             make_assignment(db, standby, soldier)
 
-            # Next shift at 22:00 — 8 hours since standby end (14:00), but
-            # when standby counts as rest, rest is measured from patrol end (10:00) = 12 hours
-            next_shift = make_shift(db, post, week, start_hour=22, duration=4)
+            # Next shift at 14:00 — 0h since standby end, but standby = rest
+            # Rest measured from patrol end (10:00) = 4h. Required rest from 4h patrol = 4h.
+            next_shift = make_shift(db, post, week, start_hour=14, duration=4)
             db.session.commit()
 
             assign_week_v2(week, mahlaka_id=mahlaka.id)
             a = ShiftAssignment.query.filter_by(shift_id=next_shift.id).first()
-            # Should be assigned (12 hours rest from patrol end > 8 min rest)
+            # Should be assigned — standby was rest, 4h rest from patrol = required
             assert a is not None
 
 
@@ -477,15 +578,13 @@ class TestRule8CoveragePass:
         with app.app_context():
             cfg = get_config(mahlaka.id)
             cfg.enable_minimum_coverage = True
-            cfg.minimum_rest_hours = 8
-            cfg.fallback_rest_hours = 6
             db.session.commit()
 
             post = make_guard_post(db, mahlaka, soldiers_required=1)
             soldier = make_soldier(db, mahlaka)
             week = _next_week()
 
-            # Two shifts with insufficient rest
+            # Two shifts — second has insufficient rest (4h shift, only 2h gap)
             s1 = make_shift(db, post, week, start_hour=14, duration=4)
             s2 = make_shift(db, post, week, start_hour=20, duration=4)
             db.session.commit()
@@ -502,20 +601,18 @@ class TestRule8CoveragePass:
         with app.app_context():
             cfg = get_config(mahlaka.id)
             cfg.enable_minimum_coverage = False
-            cfg.minimum_rest_hours = 8
-            cfg.fallback_rest_hours = 6
             db.session.commit()
 
             post = make_guard_post(db, mahlaka, soldiers_required=1)
             soldier = make_soldier(db, mahlaka)
             week = _next_week()
 
-            # Pre-assign to shift ending 16:00
-            s_prior = make_shift(db, post, week, start_hour=12, duration=4)
+            # Pre-assign to 8h shift ending 20:00
+            s_prior = make_shift(db, post, week, start_hour=12, duration=8)
             make_assignment(db, s_prior, soldier)
 
-            # Next shift at 18:00 — only 2 hours rest (below fallback)
-            s_next = make_shift(db, post, week, start_hour=18, duration=4)
+            # Next shift at 21:00 — only 1h rest after 8h shift (hard_min=4h)
+            s_next = make_shift(db, post, week, start_hour=21, duration=4)
             db.session.commit()
 
             assign_week_v2(week, mahlaka_id=mahlaka.id)

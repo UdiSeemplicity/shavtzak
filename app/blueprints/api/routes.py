@@ -13,7 +13,7 @@ from app.services.assignment_engine import (
     _build_blocked_intervals, _add_home_leave_intervals, _is_blocked,
 )
 from app.services.assignment_engine_v2 import (
-    _has_overlap, _get_rest_hours, _DEFAULT_MIN_REST, _DEFAULT_FALLBACK_REST,
+    _has_overlap, _get_rest_hours, _get_required_rest,
 )
 from app.models.mahlaka_config import get_config
 from app.services.audit import log_action
@@ -523,15 +523,15 @@ def explain_assignment(shift_id, soldier_id):
 
     assigned_intervals = {s.id: [] for s in soldiers}
     last_shift_end = {s.id: None for s in soldiers}
+    last_shift_duration = {s.id: None for s in soldiers}
     recent_shift_dates = {s.id: [] for s in soldiers}
 
-    # Load config for rest/fairness parameters
+    # Load config for fairness parameters
     cfg = get_config(current_user.mahlaka_id)
-    min_rest = cfg.minimum_rest_hours if cfg else _DEFAULT_MIN_REST
-    fallback_rest = cfg.fallback_rest_hours if cfg else _DEFAULT_FALLBACK_REST
     fairness_days = cfg.fairness_window_days if cfg else 2
-    standby_is_rest = cfg.standby_counts_as_rest if cfg else True
 
+    # Sort existing by time for correct last_shift tracking
+    existing.sort(key=lambda ea: ea.shift.end_time)
     for ea in existing:
         # Skip the target assignment itself
         if ea.shift_id == shift_id and ea.soldier_id == soldier_id:
@@ -544,15 +544,23 @@ def explain_assignment(shift_id, soldier_id):
             assigned_intervals[ea.soldier_id].append(
                 (ea.shift.start_time, ea.shift.end_time)
             )
-            # Standby rest logic: from config
-            should_track = (ea.shift.shift_type != 'standby') or (not standby_is_rest)
-            if should_track:
+            # Standby is always rest — skip for rest tracking
+            is_standby = ea.shift.shift_type == 'standby'
+            if not is_standby:
                 end = ea.shift.end_time
                 cur = last_shift_end[ea.soldier_id]
                 if cur is None or end > cur:
                     last_shift_end[ea.soldier_id] = end
+                    duration = (ea.shift.end_time - ea.shift.start_time).total_seconds() / 3600
+                    last_shift_duration[ea.soldier_id] = duration
+            else:
+                # Standby is rest — clear required rest
+                if ea.soldier_id in last_shift_duration:
+                    cur_end = last_shift_end.get(ea.soldier_id)
+                    if cur_end is None or ea.shift.end_time > cur_end:
+                        last_shift_duration[ea.soldier_id] = None
             # Track recent dates (non-standby)
-            if ea.shift.shift_type != 'standby' and ea.soldier_id in recent_shift_dates:
+            if not is_standby and ea.soldier_id in recent_shift_dates:
                 recent_shift_dates[ea.soldier_id].append(ea.shift.date)
 
     # Fairness window (configurable)
@@ -622,16 +630,18 @@ def explain_assignment(shift_id, soldier_id):
             status = 'blocked_overlap'
             detail = 'חפיפה עם משמרת אחרת'
         else:
-            # Check 6: Rest
+            # Check 6: Dynamic rest — rest ≥ previous shift duration
             rest = _get_rest_hours(soldier.id, shift, last_shift_end)
-            if rest is not None and rest < fallback_rest:
+            required_rest = _get_required_rest(soldier.id, last_shift_duration)
+            hard_min = required_rest * 0.5
+            if rest is not None and required_rest > 0 and rest < hard_min:
                 status = 'blocked_rest'
-                detail = f'מנוחה {round(rest, 1)} שעות (מינימום {fallback_rest})'
+                detail = f'מנוחה {round(rest, 1)} שעות (נדרש {round(required_rest, 1)})'
             else:
                 # Soldier is eligible
                 rc = recent_count(soldier.id)
                 status = 'eligible'
-                if rest is not None and rest < min_rest:
+                if rest is not None and required_rest > 0 and rest < required_rest:
                     detail = f'זמין (מנוחה {round(rest, 1)} שעות, {rc} משמרות בחלון)'
                 else:
                     detail = f'זמין — {rc} משמרות בחלון'
