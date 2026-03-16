@@ -2618,6 +2618,40 @@ h3 {
     font-weight: 600;
 }
 
+/* Daily guard breakdown */
+.daily-cell {
+    text-align: center;
+    min-width: 60px;
+}
+
+.daily-guard {
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+
+.daily-rest {
+    font-size: 0.75rem;
+    color: #6b7280;
+}
+
+.day-free {
+    background: #e8f5e9;
+    color: #2e7d32;
+}
+
+.day-free .daily-rest {
+    color: #2e7d32;
+}
+
+.day-heavy {
+    background: #fff3e0;
+    color: #e65100;
+}
+
+.day-heavy .daily-rest {
+    color: #e65100;
+}
+
 /* Mobile */
 @media (max-width: 768px) {
     .summary-header {

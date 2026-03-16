@@ -11,6 +11,7 @@ class ShiftAssignment(db.Model):
     assigned_by = db.Column(db.String(20), nullable=False, default='auto')
     assigned_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
     status = db.Column(db.String(20), nullable=False, default='assigned')
+    is_draft = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
 
     __table_args__ = (
         db.UniqueConstraint('shift_id', 'soldier_id', name='uq_shift_soldier'),

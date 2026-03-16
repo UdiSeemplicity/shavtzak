@@ -20,6 +20,7 @@
         <span class="draft-banner-text">טיוטת שיבוץ — ממתין לאישור ({{ draft_snapshot.created_at.strftime('%d/%m %H:%M') }})</span>
     </div>
     <div class="draft-banner-actions">
+        <a href="{{ url_for('schedule.draft_summary', week=week_start.isoformat()) }}" class="btn btn-primary">סיכום טיוטה</a>
         <form method="POST" action="{{ url_for('schedule.approve_draft') }}" class="inline-form">
             <input type="hidden" name="snapshot_id" value="{{ draft_snapshot.id }}">
             <button type="submit" class="btn btn-success">אשר שיבוץ</button>

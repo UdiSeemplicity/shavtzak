@@ -16,7 +16,10 @@ class WeekSnapshot(db.Model):
     trigger = db.Column(db.String(50), nullable=False)  # 'generate', 'auto_assign', 'clear'
     data = db.Column(db.Text, nullable=False)  # JSON
     pending_approval = db.Column(db.Boolean, nullable=False, default=False)
+    generated_by_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     mahlaka_id = db.Column(db.Integer, db.ForeignKey('mahlakas.id'), nullable=False, index=True)
+
+    generated_by = db.relationship('User', foreign_keys=[generated_by_id])
 
     @staticmethod
     def save_snapshot(week_start: date, trigger: str):
@@ -43,6 +46,7 @@ class WeekSnapshot(db.Model):
                     'soldier_id': a.soldier_id,
                     'assigned_by': a.assigned_by,
                     'status': a.status,
+                    'is_draft': a.is_draft,
                 } for a in assignments],
             })
 
@@ -118,6 +122,7 @@ class WeekSnapshot(db.Model):
                     soldier_id=a_data['soldier_id'],
                     assigned_by=a_data['assigned_by'],
                     status=a_data['status'],
+                    is_draft=a_data.get('is_draft', False),
                 )
                 db.session.add(assignment)
 
@@ -145,6 +150,7 @@ class WeekSnapshot(db.Model):
                     soldier_id=a_data['soldier_id'],
                     assigned_by=a_data['assigned_by'],
                     status=a_data['status'],
+                    is_draft=a_data.get('is_draft', False),
                 )
                 db.session.add(assignment)
 
@@ -234,7 +240,7 @@ class DbSnapshot(db.Model):
             'shift_assignments': [{
                 'id': a.id, 'shift_id': a.shift_id, 'soldier_id': a.soldier_id,
                 'assigned_by': a.assigned_by, 'assigned_at': _dt(a.assigned_at),
-                'status': a.status,
+                'status': a.status, 'is_draft': a.is_draft,
             } for a in ShiftAssignment.query.all()],
         }
 
@@ -380,9 +386,10 @@ class DbSnapshot(db.Model):
         for row in data.get('shift_assignments', []):
             db.session.execute(db.text(
                 "INSERT INTO shift_assignments (id, shift_id, soldier_id, assigned_by, "
-                "assigned_at, status) "
-                "VALUES (:id, :shift_id, :soldier_id, :assigned_by, :assigned_at, :status)"
-            ), {**row, 'assigned_at': parse_dt(row['assigned_at'])})
+                "assigned_at, status, is_draft) "
+                "VALUES (:id, :shift_id, :soldier_id, :assigned_by, :assigned_at, :status, :is_draft)"
+            ), {**row, 'assigned_at': parse_dt(row['assigned_at']),
+                'is_draft': row.get('is_draft', False)})
 
         db.session.commit()
         return json.loads(snapshot.record_counts)

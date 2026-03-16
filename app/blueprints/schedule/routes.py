@@ -70,6 +70,21 @@ def weekly_view():
         pending_approval=True,
     ).first()
 
+    # If a draft exists but current user is NOT the generator,
+    # hide draft assignments and the approval banner.
+    hide_drafts = False
+    if draft_snapshot and draft_snapshot.generated_by_id != current_user.id:
+        hide_drafts = True
+        draft_snapshot = None  # hide banner from template
+
+    if hide_drafts:
+        # Strip draft assignments from each shift so non-generators
+        # see only the pre-generation state.
+        for shift in shifts:
+            shift.assignments = [
+                a for a in shift.assignments if not a.is_draft
+            ]
+
     # Per-day soldier availability stats
     all_soldiers = Soldier.query.filter_by(is_active=True).all()
     all_soldier_ids = {s.id for s in all_soldiers}
@@ -167,11 +182,27 @@ def auto_assign():
     # Save backup snapshot marked as pending approval (draft)
     snapshot = WeekSnapshot.save_snapshot(week_start, 'auto_assign')
     snapshot.pending_approval = True
+    snapshot.generated_by_id = current_user.id
     db.session.commit()
 
     result = assign_week(week_start, date_from=date_from, date_to=date_to,
                          post_ids=post_ids, time_from=time_from, time_to=time_to,
                          mahlaka_id=current_user.mahlaka_id, algorithm='v2')
+
+    # Mark newly created auto-assignments as draft (private to generator)
+    week_end = week_start + timedelta(days=7)
+    ShiftAssignment.query.filter(
+        ShiftAssignment.shift_id.in_(
+            db.session.query(Shift.id).filter(
+                Shift.date >= week_start,
+                Shift.date < week_end,
+            )
+        ),
+        ShiftAssignment.assigned_by == 'auto',
+        ShiftAssignment.assigned_at >= snapshot.created_at,
+    ).update({ShiftAssignment.is_draft: True}, synchronize_session='fetch')
+    db.session.commit()
+
     log_action('schedule.auto_assign', 'schedule', None,
                f'שיבוץ אוטומטי לשבוע {week_start.isoformat()}: {result.assigned_count} שובצו, {result.unassigned_count} לא שובצו')
     flash(f'טיוטת שיבוץ: {result.assigned_count} שובצו, {result.unassigned_count} לא שובצו — ממתין לאישור', 'info')
@@ -238,6 +269,19 @@ def approve_draft():
     snapshot_id = request.form.get('snapshot_id', type=int)
     snapshot = WeekSnapshot.query.get_or_404(snapshot_id)
     snapshot.pending_approval = False
+
+    # Publish all draft assignments for this week
+    week_end = snapshot.week_start + timedelta(days=7)
+    ShiftAssignment.query.filter(
+        ShiftAssignment.shift_id.in_(
+            db.session.query(Shift.id).filter(
+                Shift.date >= snapshot.week_start,
+                Shift.date < week_end,
+            )
+        ),
+        ShiftAssignment.is_draft == True,  # noqa: E712
+    ).update({ShiftAssignment.is_draft: False}, synchronize_session='fetch')
+
     log_action('schedule.approve', 'schedule', snapshot_id,
                f'אישור שיבוץ לשבוע {snapshot.week_start.isoformat()}')
     db.session.commit()
@@ -521,3 +565,55 @@ def weekly_summary():
                            at_home_count=len(at_home),
                            unavail_count=len(unavail_soldiers),
                            roles_available=roles_available)
+
+
+@schedule_bp.route('/draft-summary')
+@admin_required
+def draft_summary():
+    """Per-soldier daily guard/rest breakdown — for reviewing draft assignments."""
+    week_param = request.args.get('week')
+    if week_param:
+        week_start = date.fromisoformat(week_param)
+    else:
+        week_start = get_week_start(date.today())
+
+    week_end = week_start + timedelta(days=7)
+    days = [week_start + timedelta(days=i) for i in range(7)]
+    day_names = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']
+
+    all_soldiers = Soldier.query.filter_by(is_active=True).all()
+    available = [s for s in all_soldiers if s.is_available and not s.is_at_home]
+
+    daily_soldier_stats = []
+    for sol in sorted(available, key=lambda x: x.role):
+        days_data = []
+        for d in days:
+            day_assgn = ShiftAssignment.query.join(Shift).filter(
+                ShiftAssignment.soldier_id == sol.id,
+                ShiftAssignment.status == 'assigned',
+                Shift.date == d,
+                Shift.shift_type != 'standby',
+            ).all()
+            guard_hours = sum(
+                (a.shift.end_time - a.shift.start_time).total_seconds() / 3600
+                for a in day_assgn
+            )
+            days_data.append({
+                'guard': round(guard_hours, 1),
+                'rest': round(24 - guard_hours, 1),
+            })
+        total_guard = sum(dd['guard'] for dd in days_data)
+        total_rest = sum(dd['rest'] for dd in days_data)
+        daily_soldier_stats.append({
+            'name': f"{sol.first_name} {sol.last_name}",
+            'role': sol.role,
+            'days': days_data,
+            'total_guard': round(total_guard, 1),
+            'total_rest': round(total_rest, 1),
+        })
+
+    return render_template('schedule/draft_summary.html',
+                           week_start=week_start,
+                           days=days,
+                           day_names=day_names,
+                           daily_soldier_stats=daily_soldier_stats)

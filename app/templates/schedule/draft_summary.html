@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}פירוט שמירה יומי{% endblock %}
+
+{% block content %}
+<div class="summary-page">
+    <div class="summary-header">
+        <h2>פירוט שמירה יומי — {{ week_start.strftime('%d/%m/%Y') }}</h2>
+        <a href="{{ url_for('schedule.weekly_view', week=week_start.isoformat()) }}" class="btn btn-primary">חזרה ללוח</a>
+    </div>
+
+    <div class="summary-section">
+        <div class="table-responsive">
+            <table class="summary-table">
+                <thead>
+                    <tr>
+                        <th>חייל</th>
+                        <th>תפקיד</th>
+                        {% for i in range(7) %}
+                        <th>{{ day_names[i] }}<br>{{ days[i].strftime('%d/%m') }}</th>
+                        {% endfor %}
+                        <th>סה"כ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for s in daily_soldier_stats %}
+                    <tr>
+                        <td>{{ s.name }}</td>
+                        <td>{{ s.role }}</td>
+                        {% for d in s.days %}
+                        <td class="daily-cell {% if d.guard == 0 %}day-free{% elif d.guard >= 7 %}day-heavy{% endif %}">
+                            <div class="daily-guard">{{ d.guard }}h שמירה</div>
+                            <div class="daily-rest">{{ d.rest }}h מנוחה</div>
+                        </td>
+                        {% endfor %}
+                        <td class="daily-cell">
+                            <div class="daily-guard"><strong>{{ s.total_guard }}h</strong></div>
+                            <div class="daily-rest">{{ s.total_rest }}h</div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
