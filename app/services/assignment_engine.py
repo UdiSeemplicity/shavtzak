@@ -606,8 +606,9 @@ def _ensure_minimum_coverage(
 
     Strategy:
     1. Find shifts with 0 assignments
-    2. Try to assign any free soldier (ignore rest — coverage > rest)
-    3. If no free soldier, steal from an overlapping shift that has excess
+    2. Try to assign a free soldier WITH adequate rest first
+    3. Fall back to any free soldier (ignore rest) if no rested candidate
+    4. If no free soldier, steal from an overlapping shift that has excess
        (more assigned than required, or at least more than 1)
 
     Returns number of additional assignments made.
@@ -639,13 +640,85 @@ def _ensure_minimum_coverage(
     soldier_ids = {s.id for s in soldiers}
     added = 0
 
+    def _coverage_rest_ok(soldier_id, target_shift):
+        """Check dynamic rest in both directions for a coverage assignment.
+
+        Returns True if assigning this soldier to target_shift does NOT
+        create a rest violation with their adjacent assignments.
+
+        Checks:
+        - Previous assignment end → target start (forward rest)
+        - Target end → next assignment start (backward rest)
+
+        Uses dynamic rest: required rest = duration of the preceding shift.
+        Hard minimum: 50% of required rest.
+        """
+        shift_duration_h = (
+            target_shift.end_time - target_shift.start_time
+        ).total_seconds() / 3600
+
+        # Find the closest preceding non-standby assignment
+        prev_asg = ShiftAssignment.query.join(Shift).filter(
+            ShiftAssignment.soldier_id == soldier_id,
+            ShiftAssignment.status == 'assigned',
+            Shift.end_time <= target_shift.start_time,
+            Shift.shift_type != 'standby',
+        ).order_by(Shift.end_time.desc()).first()
+
+        if prev_asg:
+            # Check if a standby exists between prev and target (standby = rest)
+            standby_between = ShiftAssignment.query.join(Shift).filter(
+                ShiftAssignment.soldier_id == soldier_id,
+                ShiftAssignment.status == 'assigned',
+                Shift.shift_type == 'standby',
+                Shift.start_time >= prev_asg.shift.end_time,
+                Shift.end_time <= target_shift.start_time,
+            ).first()
+            if not standby_between:
+                prev_duration = (
+                    prev_asg.shift.end_time - prev_asg.shift.start_time
+                ).total_seconds() / 3600
+                gap = (
+                    target_shift.start_time - prev_asg.shift.end_time
+                ).total_seconds() / 3600
+                hard_min = prev_duration * 0.5
+                if gap < hard_min:
+                    return False
+
+        # Find the closest following non-standby assignment
+        next_asg = ShiftAssignment.query.join(Shift).filter(
+            ShiftAssignment.soldier_id == soldier_id,
+            ShiftAssignment.status == 'assigned',
+            Shift.start_time >= target_shift.end_time,
+            Shift.shift_type != 'standby',
+        ).order_by(Shift.start_time.asc()).first()
+
+        if next_asg:
+            # Check if a standby exists between target and next (standby = rest)
+            standby_between = ShiftAssignment.query.join(Shift).filter(
+                ShiftAssignment.soldier_id == soldier_id,
+                ShiftAssignment.status == 'assigned',
+                Shift.shift_type == 'standby',
+                Shift.start_time >= target_shift.end_time,
+                Shift.end_time <= next_asg.shift.start_time,
+            ).first()
+            if not standby_between:
+                gap = (
+                    next_asg.shift.start_time - target_shift.end_time
+                ).total_seconds() / 3600
+                hard_min = shift_duration_h * 0.5
+                if gap < hard_min:
+                    return False
+
+        return True
+
     for shift in empty_shifts:
         post_name = shift.post.name if shift.post else ''
 
-        # Strategy 1: Find any free soldier (not blocked, not overlapping)
-        # Ignore rest constraints — having someone there matters more
-        best = None
-        best_workload = float('inf')
+        # Strategy 1: Find free soldiers, preferring those with adequate rest.
+        # Two tiers: rested candidates first, then any candidate (rest-violating).
+        rested_candidates = []   # (workload, soldier)
+        any_candidates = []      # (workload, soldier) — includes rest-violating
 
         for soldier in soldiers:
             # Hard blocks only
@@ -669,7 +742,7 @@ def _ensure_minimum_coverage(
             if has_overlap:
                 continue
 
-            # Pick the soldier with lowest workload (fairness)
+            # Workload for fairness
             workload = ShiftAssignment.query.join(Shift).filter(
                 ShiftAssignment.soldier_id == soldier.id,
                 ShiftAssignment.status == 'assigned',
@@ -678,9 +751,18 @@ def _ensure_minimum_coverage(
                 Shift.shift_type != 'standby',
             ).count()
 
-            if workload < best_workload:
-                best_workload = workload
-                best = soldier
+            any_candidates.append((workload, soldier))
+
+            # Check rest (both directions)
+            if _coverage_rest_ok(soldier.id, shift):
+                rested_candidates.append((workload, soldier))
+
+        # Prefer rested candidates; fall back to any if none rested
+        best = None
+        chosen_pool = rested_candidates if rested_candidates else any_candidates
+        if chosen_pool:
+            chosen_pool.sort(key=lambda x: x[0])
+            best = chosen_pool[0][1]
 
         if best:
             if _safe_create_assignment(shift.id, best.id):

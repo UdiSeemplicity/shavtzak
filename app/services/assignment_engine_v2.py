@@ -11,6 +11,8 @@ Rule 6: Driver reservation (can be toggled on/off).
 Rule 7: Standby counts as rest (always — standby IS rest).
 Rule 8: Minimum coverage second pass (can be toggled on/off).
 Rule 9: Back-to-back night shift avoidance (configurable night hours).
+Rule 10: Restricted-soldier spacing — deprioritize if last shift ended < 8h ago
+          or already did 2+ shifts today → spreads shifts apart for better rest.
 """
 
 import random
@@ -208,6 +210,11 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
     # --- Rule 9: Track which calendar nights each soldier has been assigned ---
     night_dates: Dict[int, Set[date]] = {s.id: set() for s in soldiers}
 
+    # --- Track daily shift count per soldier (for clustering restricted soldiers) ---
+    # After 2 non-standby shifts in one day, restricted soldiers lose priority
+    # so others get a chance — gives restricted soldiers contiguous rest blocks.
+    daily_shift_count: Dict[int, Dict[date, int]] = {s.id: {} for s in soldiers}
+
     # --- Track assigned (shift_id, soldier_id) pairs to prevent duplicates ---
     # Needed because inside no_autoflush, DB queries can't see pending session objects
     assigned_pairs: set = set()
@@ -244,6 +251,12 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                     current_end = last_shift_end.get(ea.soldier_id)
                     if current_end is None or ea.shift.end_time > current_end:
                         last_shift_duration[ea.soldier_id] = None
+            # Track daily shift count (non-standby only)
+            if not is_standby and ea.soldier_id in daily_shift_count:
+                ea_date = ea.shift.date
+                daily_shift_count[ea.soldier_id][ea_date] = (
+                    daily_shift_count[ea.soldier_id].get(ea_date, 0) + 1
+                )
             # Track recent dates + hours (non-standby only)
             if not is_standby and ea.soldier_id in recent_shift_dates:
                 recent_shift_dates[ea.soldier_id].append(ea.shift.date)
@@ -407,6 +420,28 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                 def _sort_key(s):
                     # 0 = restricted to this post (priority), 1 = unrestricted
                     restricted_priority = 0 if s.restricted_to_post_id == shift.post_id else 1
+                    # Clustering: if the restricted soldier already has a
+                    # shift today and it ended recently (< 8h gap), lose
+                    # priority so others take this slot — spreads the 2
+                    # daily shifts apart for better rest.  Once the gap
+                    # grows to 8h+ they regain priority for their 2nd shift.
+                    # No hard cap — if no one else is available they still
+                    # get the shift.
+                    if restricted_priority == 0:
+                        today = daily_shift_count.get(s.id, {}).get(
+                            shift.date, 0)
+                        if today >= 2:
+                            # Already did 2 today — deprioritize for 3rd+
+                            restricted_priority = 1
+                        elif today == 1:
+                            # Had 1 shift today — check gap from last end
+                            prev_end = last_shift_end.get(s.id)
+                            if prev_end is not None:
+                                gap_h = (shift.start_time - prev_end
+                                         ).total_seconds() / 3600
+                                if gap_h < 8:
+                                    # Too soon — let others take this slot
+                                    restricted_priority = 1
                     return (restricted_priority, _fairness_score(s.id),
                             random.random() * tiebreaker_max)
 
@@ -442,6 +477,11 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                     # Rule 4: track this assignment's date and hours
                     recent_shift_dates[best.id].append(shift.date)
                     recent_shift_hours[best.id].append((shift.date, shift_hours))
+
+                    # Clustering: track daily shift count
+                    daily_shift_count[best.id][shift.date] = (
+                        daily_shift_count[best.id].get(shift.date, 0) + 1
+                    )
 
                     # Rule 9: track night date
                     if _is_night_hour(shift.start_time.hour, night_start, night_end):

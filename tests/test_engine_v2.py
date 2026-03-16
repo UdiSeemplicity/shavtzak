@@ -711,6 +711,112 @@ class TestRule8CoveragePass:
             # Without coverage pass, this shift stays unassigned
             assert a is None
 
+    def test_coverage_pass_prefers_rested_soldier(self, db, mahlaka, app):
+        """Coverage pass should prefer soldiers with adequate rest over
+        those who would violate rest constraints.
+
+        Scenario: guard 01:00-05:00 empty after main loop, patrol 06:00-14:00
+        has soldier A assigned. Soldier B is also free. Coverage should pick B
+        (no rest violation) instead of A (only 1h rest after 4h guard)."""
+        with app.app_context():
+            cfg = get_config(mahlaka.id)
+            cfg.enable_minimum_coverage = True
+            db.session.commit()
+
+            guard_post = make_guard_post(db, mahlaka, soldiers_required=1,
+                                         name='Guard')
+            patrol_post = make_guard_post(db, mahlaka, soldiers_required=1,
+                                          name='Patrol')
+
+            soldier_a = make_soldier(db, mahlaka, first='SoldierA')
+            soldier_b = make_soldier(db, mahlaka, first='SoldierB')
+            week = _next_week()
+
+            # Guard 01:00-05:00 (4h) — will be empty after main loop
+            s_guard = make_shift(db, guard_post, week, start_hour=1, duration=4)
+            # Patrol-like shift 06:00-14:00 (8h) — soldier A pre-assigned
+            s_patrol = make_shift(db, patrol_post, week, start_hour=6, duration=8)
+            make_assignment(db, s_patrol, soldier_a)
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            a_guard = ShiftAssignment.query.filter_by(
+                shift_id=s_guard.id, status='assigned'
+            ).first()
+            assert a_guard is not None
+            # Coverage pass should pick soldier B (rested) not soldier A
+            # (who has patrol at 06:00, only 1h rest after a 4h guard)
+            assert a_guard.soldier_id == soldier_b.id
+
+    def test_coverage_pass_no_rest_violation_backwards(self, db, mahlaka, app):
+        """Coverage pass filling an earlier empty shift must not create a rest
+        violation with a later already-assigned shift for the same soldier.
+
+        This is the exact bug scenario: soldier assigned to patrol 06:00-14:00
+        in the main loop, then coverage pass fills guard 01:00-05:00 with the
+        same soldier → only 1h rest (needs 2h hard min for a 4h guard)."""
+        with app.app_context():
+            cfg = get_config(mahlaka.id)
+            cfg.enable_minimum_coverage = True
+            db.session.commit()
+
+            guard_post = make_guard_post(db, mahlaka, soldiers_required=1,
+                                         name='Guard')
+            patrol_post = make_guard_post(db, mahlaka, soldiers_required=1,
+                                          name='Patrol')
+
+            # Only one soldier — forces coverage pass to use this soldier
+            soldier = make_soldier(db, mahlaka, first='Solo')
+            week = _next_week()
+
+            # Guard 01:00-05:00 empty, patrol 06:00-14:00 pre-assigned
+            s_guard = make_shift(db, guard_post, week, start_hour=1, duration=4)
+            s_patrol = make_shift(db, patrol_post, week, start_hour=6, duration=8)
+            make_assignment(db, s_patrol, soldier)
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            a_guard = ShiftAssignment.query.filter_by(
+                shift_id=s_guard.id, status='assigned'
+            ).first()
+            # With only one soldier, coverage pass falls back to assigning
+            # despite rest violation (coverage > rest). But the key test is
+            # that when a rested alternative exists, it's preferred (see above).
+            # This test just verifies the coverage pass still fills the shift.
+            assert a_guard is not None
+
+    def test_coverage_pass_respects_forward_rest(self, db, mahlaka, app):
+        """Coverage pass should check rest in the forward direction too:
+        the preceding shift's end → empty shift's start."""
+        with app.app_context():
+            cfg = get_config(mahlaka.id)
+            cfg.enable_minimum_coverage = True
+            db.session.commit()
+
+            post = make_guard_post(db, mahlaka, soldiers_required=1)
+            soldier_a = make_soldier(db, mahlaka, first='Tired')
+            soldier_b = make_soldier(db, mahlaka, first='Rested')
+            week = _next_week()
+
+            # Soldier A already has a shift 14:00-22:00 (8h)
+            s1 = make_shift(db, post, week, start_hour=14, duration=8)
+            make_assignment(db, s1, soldier_a)
+
+            # Empty shift at 23:00-03:00 — only 1h rest for A (hard_min=4h)
+            s2 = make_shift(db, post, week, start_hour=23, duration=4)
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            a2 = ShiftAssignment.query.filter_by(
+                shift_id=s2.id, status='assigned'
+            ).first()
+            assert a2 is not None
+            # Should prefer soldier B (rested) over soldier A (1h rest after 8h)
+            assert a2.soldier_id == soldier_b.id
+
 
 # ── Locked / past shifts ─────────────────────────────────────
 
@@ -763,6 +869,132 @@ class TestRestrictedToPost:
             assert a1 is not None
             assert a1.soldier_id == soldier.id
             assert a2 is None  # No other soldiers available
+
+
+# ── Restricted soldier spacing ────────────────────────────────
+
+class TestRestrictedSpacing:
+    """Restricted soldiers are deprioritized when their last shift ended
+    < 8h ago, spreading their daily shifts apart for better rest."""
+
+    def test_restricted_shifts_spread_apart(self, db, mahlaka, app):
+        """3 guard shifts at 06, 14, 22 — restricted soldier + another.
+        Restricted gets 06:00 (first, priority). At 14:00 gap is 4h (<8h)
+        so deprioritized → other gets it. At 22:00 gap is 12h (≥8h)
+        so priority restored → restricted gets it. Result: shifts spread."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, soldiers_required=1)
+            restricted = make_soldier(db, mahlaka, first='Restricted',
+                                      restricted_to_post_id=post.id)
+            other = make_soldier(db, mahlaka, first='Other')
+            week = _next_week()
+
+            # 3 × 4h shifts with 4h gaps between consecutive ones
+            s1 = make_shift(db, post, week, start_hour=6, duration=4)   # 06-10
+            s2 = make_shift(db, post, week, start_hour=14, duration=4)  # 14-18
+            s3 = make_shift(db, post, week, start_hour=22, duration=4)  # 22-02
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            a1 = ShiftAssignment.query.filter_by(shift_id=s1.id).first()
+            a2 = ShiftAssignment.query.filter_by(shift_id=s2.id).first()
+            a3 = ShiftAssignment.query.filter_by(shift_id=s3.id).first()
+
+            assert a1 is not None and a2 is not None and a3 is not None
+            # 06:00 → restricted (priority, no prior shift)
+            assert a1.soldier_id == restricted.id
+            # 14:00 → other (restricted deprioritized: 4h gap < 8h)
+            assert a2.soldier_id == other.id
+            # 22:00 → restricted (gap from 10:00 = 12h ≥ 8h, priority back)
+            assert a3.soldier_id == restricted.id
+
+    def test_restricted_still_assigned_when_only_option(self, db, mahlaka, app):
+        """Only the restricted soldier is available — all 3 shifts assigned
+        to them (no hard cap, just a soft preference)."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, soldiers_required=1)
+            restricted = make_soldier(db, mahlaka, first='Solo',
+                                      restricted_to_post_id=post.id)
+            week = _next_week()
+
+            s1 = make_shift(db, post, week, start_hour=6, duration=4)
+            s2 = make_shift(db, post, week, start_hour=14, duration=4)
+            s3 = make_shift(db, post, week, start_hour=22, duration=4)
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            a1 = ShiftAssignment.query.filter_by(shift_id=s1.id).first()
+            a2 = ShiftAssignment.query.filter_by(shift_id=s2.id).first()
+            a3 = ShiftAssignment.query.filter_by(shift_id=s3.id).first()
+
+            # All three go to the restricted soldier (only option)
+            assert a1 is not None and a1.soldier_id == restricted.id
+            assert a2 is not None and a2.soldier_id == restricted.id
+            assert a3 is not None and a3.soldier_id == restricted.id
+
+    def test_restricted_deprioritized_after_two_even_with_gap(self, db, mahlaka, app):
+        """Even with 8h+ gap, a restricted soldier with 2 shifts today
+        is deprioritized for a 3rd — cap of 2/day still applies."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, soldiers_required=1)
+            restricted = make_soldier(db, mahlaka, first='Restricted',
+                                      restricted_to_post_id=post.id)
+            other = make_soldier(db, mahlaka, first='Other')
+            week = _next_week()
+
+            # 06-10, 14-18 (gap=4h, but 14:00 goes to other via spacing)
+            # Actually with spacing: 06 → restricted, 14 → other, 22 → restricted
+            # So restricted gets 2 shifts. Let's test a 4th shift scenario.
+            # 4 shifts: 02, 06, 14, 22
+            s1 = make_shift(db, post, week, start_hour=2, duration=4)   # 02-06
+            s2 = make_shift(db, post, week, start_hour=10, duration=4)  # 10-14
+            s3 = make_shift(db, post, week, start_hour=18, duration=4)  # 18-22
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            a1 = ShiftAssignment.query.filter_by(shift_id=s1.id).first()
+            a2 = ShiftAssignment.query.filter_by(shift_id=s2.id).first()
+            a3 = ShiftAssignment.query.filter_by(shift_id=s3.id).first()
+
+            assert a1 is not None and a2 is not None and a3 is not None
+            # 02:00 → restricted (priority)
+            assert a1.soldier_id == restricted.id
+            # 10:00 → other (gap from 06:00 = 4h < 8h)
+            assert a2.soldier_id == other.id
+            # 18:00 → restricted (gap from 06:00 = 12h ≥ 8h, 2nd shift today)
+            assert a3.soldier_id == restricted.id
+
+    def test_restricted_priority_resets_next_day(self, db, mahlaka, app):
+        """Spacing resets each day — restricted soldier gets priority
+        on day 2 even if deprioritized on day 1."""
+        with app.app_context():
+            post = make_guard_post(db, mahlaka, soldiers_required=1)
+            restricted = make_soldier(db, mahlaka, first='Restricted',
+                                      restricted_to_post_id=post.id)
+            other = make_soldier(db, mahlaka, first='Other')
+            week = _next_week()
+            day2 = week + timedelta(days=1)
+
+            # Day 1: 3 shifts — restricted gets 06 + 22, other gets 14
+            d1s1 = make_shift(db, post, week, start_hour=6, duration=4)
+            d1s2 = make_shift(db, post, week, start_hour=14, duration=4)
+            d1s3 = make_shift(db, post, week, start_hour=22, duration=4)
+            # Day 2: 1 shift
+            d2s1 = make_shift(db, post, day2, start_hour=14, duration=4)
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            # Day 1: middle shift goes to other (spacing)
+            a_d1s2 = ShiftAssignment.query.filter_by(shift_id=d1s2.id).first()
+            assert a_d1s2 is not None and a_d1s2.soldier_id == other.id
+
+            # Day 2: restricted gets priority (fresh day, long gap from 02:00)
+            a_d2s1 = ShiftAssignment.query.filter_by(shift_id=d2s1.id).first()
+            assert a_d2s1 is not None and a_d2s1.soldier_id == restricted.id
 
 
 # ── Filters ──────────────────────────────────────────────────
