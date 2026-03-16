@@ -257,15 +257,14 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                     _night_date_for(ea.shift.start_time, night_start)
                 )
 
-    # --- Rule 6: Count remaining driver slots and available drivers ---
+    # --- Rule 6: Track unfilled driver slot intervals and available drivers ---
     driver_roles = role_map.get('driver', set())
-    total_driver_slots = 0
+    unfilled_driver_intervals: List[Tuple[datetime, datetime]] = []
     for s, role_slots in shifts_needing_assignment:
         for rk, cnt in role_slots:
             if rk == 'driver':
-                total_driver_slots += cnt
-    filled_driver_slots = 0
-    num_drivers = sum(1 for s in soldiers if s.role in driver_roles)
+                for _ in range(cnt):
+                    unfilled_driver_intervals.append((s.start_time, s.end_time))
 
     # --- Assignment loop ---
     assigned_count = 0
@@ -295,6 +294,29 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                 if current_now >= max_capacity:
                     break
 
+                # Rule 6: Pre-compute whether drivers are free for
+                # non-driver duty at this shift's time.  We count how
+                # many unfilled driver slots overlap with this shift
+                # and how many drivers are currently available.
+                _drivers_free_for_guard = False
+                if driver_reservation_on and role_key != 'driver':
+                    concurrent_need = sum(
+                        1 for ds, de in unfilled_driver_intervals
+                        if shift.start_time < de and shift.end_time > ds
+                    )
+                    if concurrent_need == 0:
+                        _drivers_free_for_guard = True
+                    else:
+                        avail_drivers = sum(
+                            1 for s2 in soldiers
+                            if s2.role in driver_roles
+                            and not any(
+                                shift.start_time < end and shift.end_time > start
+                                for start, end in assigned_intervals.get(s2.id, [])
+                            )
+                        )
+                        _drivers_free_for_guard = avail_drivers > concurrent_need
+
                 def _find_candidates(roles_filter, skip_driver_reservation=False):
                     """Find rested, fallback, and consecutive-night candidates."""
                     rested = []
@@ -308,14 +330,15 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                         if soldier.restricted_to_post_id is not None:
                             if shift.post_id != soldier.restricted_to_post_id:
                                 continue
-                        # Rule 6: Reserve drivers for driver slots (configurable)
+                        # Rule 6: Reserve drivers for concurrent driver
+                        # slots.  If there are more free drivers than
+                        # concurrent need, surplus drivers can do guard.
                         if (driver_reservation_on
                                 and not skip_driver_reservation
+                                and not _drivers_free_for_guard
                                 and role_key != 'driver'
                                 and soldier.role in driver_roles):
-                            remaining_driver_slots = total_driver_slots - filled_driver_slots
-                            if num_drivers <= remaining_driver_slots:
-                                continue
+                            continue
                         # Rule 3: Post exclusion by role (per-post configuration)
                         if shift.post and soldier.role in shift.post.excluded_roles:
                             continue
@@ -425,9 +448,12 @@ def assign_week_v2(week_start: date, date_from: date = None, date_to: date = Non
                         night_dates[best.id].add(
                             _night_date_for(shift.start_time, night_start))
 
-                    # Rule 6: track filled driver slots
+                    # Rule 6: remove filled driver slot from unfilled list
                     if role_key == 'driver':
-                        filled_driver_slots += 1
+                        for _i, (_ds, _de) in enumerate(unfilled_driver_intervals):
+                            if _ds == shift.start_time and _de == shift.end_time:
+                                unfilled_driver_intervals.pop(_i)
+                                break
 
                     # Block standby time too for patrol (overlap prevention)
                     if shift.shift_type == 'patrol':

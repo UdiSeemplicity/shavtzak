@@ -540,6 +540,97 @@ class TestRule6DriverReservation:
             assert a is not None
             assert a.soldier_id == driver.id
 
+    def test_drivers_not_blocked_from_guard_when_enough_drivers(self, db, mahlaka, app):
+        """When there are more drivers than concurrent driver slots,
+        surplus drivers should be allowed to do guard duty."""
+        with app.app_context():
+            cfg = get_config(mahlaka.id)
+            cfg.enable_driver_reservation = True
+            cfg.enable_minimum_coverage = False
+            db.session.commit()
+
+            patrol = make_patrol_post(db, mahlaka, name='Patrol',
+                                      drivers=1, commanders=0, soldiers=0)
+            guard = make_guard_post(db, mahlaka, name='Guard', soldiers_required=1)
+            week = _next_week()
+
+            # Patrol and guard at the same time — only 1 driver slot needed
+            p_shift = make_shift(db, patrol, week, start_hour=14, duration=4,
+                                 shift_type='patrol')
+            g_shift = make_shift(db, guard, week, start_hour=14, duration=4)
+
+            d1 = make_soldier(db, mahlaka, first='D', last='1', role='driver')
+            d2 = make_soldier(db, mahlaka, first='D', last='2', role='driver')
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            pa = ShiftAssignment.query.filter_by(shift_id=p_shift.id).first()
+            ga = ShiftAssignment.query.filter_by(shift_id=g_shift.id).first()
+            assert pa is not None, "Patrol should be filled by a driver"
+            assert ga is not None, "Guard should also be filled (surplus driver)"
+
+    def test_drivers_blocked_when_all_needed_concurrently(self, db, mahlaka, app):
+        """When concurrent driver slots equal available drivers,
+        drivers should be reserved for driver slots."""
+        with app.app_context():
+            cfg = get_config(mahlaka.id)
+            cfg.enable_driver_reservation = True
+            cfg.enable_minimum_coverage = False
+            db.session.commit()
+
+            patrol = make_patrol_post(db, mahlaka, name='Patrol',
+                                      drivers=1, commanders=0, soldiers=0)
+            guard = make_guard_post(db, mahlaka, name='Guard', soldiers_required=1)
+            week = _next_week()
+
+            p_shift = make_shift(db, patrol, week, start_hour=14, duration=4,
+                                 shift_type='patrol')
+            g_shift = make_shift(db, guard, week, start_hour=14, duration=4)
+
+            driver = make_soldier(db, mahlaka, first='D', last='1', role='driver')
+            soldier = make_soldier(db, mahlaka, first='S', last='1', role='soldier')
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            pa = ShiftAssignment.query.filter_by(shift_id=p_shift.id).first()
+            ga = ShiftAssignment.query.filter_by(shift_id=g_shift.id).first()
+            assert pa is not None
+            assert pa.soldier_id == driver.id, "Driver should be reserved for patrol"
+            assert ga is not None
+            assert ga.soldier_id == soldier.id, "Soldier should fill guard"
+
+    def test_driver_freed_for_guard_at_different_time(self, db, mahlaka, app):
+        """A driver assigned to patrol can also do a non-overlapping guard shift,
+        since there's no concurrent driver need at that time."""
+        with app.app_context():
+            cfg = get_config(mahlaka.id)
+            cfg.enable_driver_reservation = True
+            db.session.commit()
+
+            patrol = make_patrol_post(db, mahlaka, name='Patrol',
+                                      drivers=1, commanders=0, soldiers=0)
+            guard = make_guard_post(db, mahlaka, name='Guard', soldiers_required=1)
+            week = _next_week()
+
+            # Patrol 06:00-10:00, Guard 14:00-18:00 — no overlap
+            p_shift = make_shift(db, patrol, week, start_hour=6, duration=4,
+                                 shift_type='patrol')
+            g_shift = make_shift(db, guard, week, start_hour=14, duration=4)
+
+            driver = make_soldier(db, mahlaka, first='D', last='1', role='driver')
+            db.session.commit()
+
+            assign_week_v2(week, mahlaka_id=mahlaka.id)
+
+            pa = ShiftAssignment.query.filter_by(shift_id=p_shift.id).first()
+            ga = ShiftAssignment.query.filter_by(shift_id=g_shift.id).first()
+            assert pa is not None
+            assert pa.soldier_id == driver.id
+            assert ga is not None
+            assert ga.soldier_id == driver.id, "Same driver should do both"
+
 
 # ── Rule 7: Standby is always rest ─────────────────────────
 
