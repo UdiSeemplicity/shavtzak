@@ -190,6 +190,16 @@ a:hover {
     background: #b91c1c;
 }
 
+.btn-info {
+    background: #0ea5e9;
+    color: white;
+    border-color: #0ea5e9;
+}
+
+.btn-info:hover {
+    background: #0284c7;
+}
+
 .btn-warning {
     background: #f59e0b;
     color: white;

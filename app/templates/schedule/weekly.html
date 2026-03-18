@@ -59,6 +59,10 @@
 </div>
 {% endif %}
 
+<div class="schedule-actions-global">
+    <a href="{{ url_for('schedule.draft_summary', week=week_start.isoformat()) }}" class="btn btn-info">פירוט שמירה יומי</a>
+</div>
+
 <div class="schedule-legend">
     <span class="legend-item"><span class="legend-color assigned"></span>משובץ</span>
     <span class="legend-item"><span class="legend-color unassigned"></span>לא משובץ</span>
