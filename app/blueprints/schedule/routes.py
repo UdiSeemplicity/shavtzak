@@ -178,6 +178,7 @@ def auto_assign():
     time_from = time.fromisoformat(time_from_str) if time_from_str else None
     time_to = time.fromisoformat(time_to_str) if time_to_str else None
     post_ids = post_ids or None
+    algorithm = request.form.get('algorithm', 'v3')
 
     # Save backup snapshot marked as pending approval (draft)
     snapshot = WeekSnapshot.save_snapshot(week_start, 'auto_assign')
@@ -187,7 +188,7 @@ def auto_assign():
 
     result = assign_week(week_start, date_from=date_from, date_to=date_to,
                          post_ids=post_ids, time_from=time_from, time_to=time_to,
-                         mahlaka_id=current_user.mahlaka_id, algorithm='v2')
+                         mahlaka_id=current_user.mahlaka_id, algorithm=algorithm)
 
     # Mark newly created auto-assignments as draft (private to generator)
     week_end = week_start + timedelta(days=7)
