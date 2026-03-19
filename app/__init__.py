@@ -1,7 +1,7 @@
 import os
 import click
-from flask import Flask, redirect, url_for, render_template
-from flask_login import login_required
+from flask import Flask, redirect, url_for, render_template, request
+from flask_login import login_required, current_user
 from app.config import config
 from app.extensions import db, migrate, login_manager
 
@@ -16,7 +16,7 @@ def create_app(config_name=None):
     migrate.init_app(app, db)
     login_manager.init_app(app)
 
-    from app.models import soldier, post, shift, assignment, user, mahlaka, mahlaka_config, role, audit_log  # noqa: F401
+    from app.models import soldier, post, shift, assignment, user, mahlaka, mahlaka_config, role, audit_log, site_settings  # noqa: F401
 
     from app.models.user import User
     from app.models.mahlaka import Mahlaka
@@ -58,6 +58,32 @@ def create_app(config_name=None):
     app.register_blueprint(mahlakas_bp, url_prefix='/mahlakas')
     app.register_blueprint(audit_bp, url_prefix='/audit')
     app.register_blueprint(chat_bp, url_prefix='/chat')
+
+    # --- Maintenance mode ---
+    @app.before_request
+    def check_maintenance_mode():
+        # Allow static files always
+        if request.endpoint == 'static':
+            return
+        # Allow the maintenance page itself and the toggle route
+        allowed = {'maintenance_page', 'mahlakas.toggle_maintenance',
+                    'auth.login', 'auth.logout'}
+        if request.endpoint in allowed:
+            return
+        from app.models.site_settings import SiteSettings
+        settings = SiteSettings.get()
+        if settings.maintenance_mode:
+            return redirect(url_for('maintenance_page'))
+
+    @app.route('/maintenance')
+    def maintenance_page():
+        from app.models.site_settings import SiteSettings
+        settings = SiteSettings.get()
+        if not settings.maintenance_mode:
+            return redirect(url_for('index'))
+        is_admin = (current_user.is_authenticated
+                    and current_user.display_name == 'אודי סמואל')
+        return render_template('maintenance.html', is_admin=is_admin)
 
     @app.route('/')
     @login_required

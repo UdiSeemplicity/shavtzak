@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>תחזוקה - שבצ"ק</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: #1a1a2e;
+            margin: 0;
+        }
+        .maintenance-card {
+            background: white;
+            padding: 3rem 2.5rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.15);
+            width: 100%;
+            max-width: 450px;
+            text-align: center;
+        }
+        .maintenance-icon {
+            font-size: 4rem;
+            margin-bottom: 1rem;
+        }
+        .maintenance-title {
+            font-size: 1.6rem;
+            color: #1a1a2e;
+            margin-bottom: 0.5rem;
+        }
+        .maintenance-subtitle {
+            color: #6b7280;
+            font-size: 1rem;
+            margin-bottom: 2rem;
+            line-height: 1.6;
+        }
+        .btn-disable-maintenance {
+            background: #dc2626;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            font-family: inherit;
+        }
+        .btn-disable-maintenance:hover {
+            background: #b91c1c;
+        }
+    </style>
+</head>
+<body>
+    <div class="maintenance-card">
+        <div class="maintenance-icon">🔧</div>
+        <h1 class="maintenance-title">האתר בתחזוקה</h1>
+        <p class="maintenance-subtitle">המערכת כרגע לא זמינה.<br>נחזור בהקדם!</p>
+
+        {% if is_admin %}
+        <form method="POST" action="{{ url_for('mahlakas.toggle_maintenance') }}"
+              onsubmit="return confirm('להוציא את האתר ממצב תחזוקה?')">
+            <button type="submit" class="btn-disable-maintenance">בטל מצב תחזוקה</button>
+        </form>
+        {% endif %}
+    </div>
+</body>
+</html>

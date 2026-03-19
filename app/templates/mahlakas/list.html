@@ -9,6 +9,28 @@
     </div>
 </div>
 
+<div style="background: {{ '#fef2f2' if site_settings.maintenance_mode else '#f0fdf4' }}; border: 1px solid {{ '#fca5a5' if site_settings.maintenance_mode else '#bbf7d0' }}; border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center;">
+    <div>
+        <strong>מצב תחזוקה:</strong>
+        {% if site_settings.maintenance_mode %}
+        <span style="color: #dc2626;">פעיל 🔧</span>
+        <span style="color: #6b7280; font-size: 0.85rem;"> — האתר נעול לכל המשתמשים</span>
+        {% else %}
+        <span style="color: #16a34a;">כבוי</span>
+        {% endif %}
+    </div>
+    {% if current_user.display_name == 'אודי סמואל' %}
+    <form method="POST" action="{{ url_for('mahlakas.toggle_maintenance') }}"
+          onsubmit="return confirm('{{ 'להוציא את האתר ממצב תחזוקה?' if site_settings.maintenance_mode else 'להכניס את האתר למצב תחזוקה? אף אחד לא יוכל להשתמש במערכת.' }}')">
+        {% if site_settings.maintenance_mode %}
+        <button type="submit" class="btn btn-success">בטל תחזוקה</button>
+        {% else %}
+        <button type="submit" class="btn btn-danger">הפעל מצב תחזוקה</button>
+        {% endif %}
+    </form>
+    {% endif %}
+</div>
+
 <h2>משתמשים</h2>
 <table class="data-table">
     <thead>

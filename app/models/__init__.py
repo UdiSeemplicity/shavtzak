@@ -7,5 +7,6 @@ from app.models.assignment import ShiftAssignment
 from app.models.snapshot import WeekSnapshot, DbSnapshot
 from app.models.user import User
 from app.models.role import Role
+from app.models.site_settings import SiteSettings
 
-__all__ = ['Mahlaka', 'MahlakaConfig', 'Soldier', 'SoldierConstraint', 'SoldierHomeLeave', 'Post', 'PostRoleRequirement', 'Shift', 'ShiftTemplate', 'ShiftAssignment', 'WeekSnapshot', 'DbSnapshot', 'User', 'Role']
+__all__ = ['Mahlaka', 'MahlakaConfig', 'Soldier', 'SoldierConstraint', 'SoldierHomeLeave', 'Post', 'PostRoleRequirement', 'Shift', 'ShiftTemplate', 'ShiftAssignment', 'WeekSnapshot', 'DbSnapshot', 'User', 'Role', 'SiteSettings']

@@ -6,6 +6,7 @@ from app.extensions import db
 from app.models.mahlaka import Mahlaka
 from app.models.user import User
 from app.models.soldier import Soldier
+from app.models.site_settings import SiteSettings
 from app.services.invitation import generate_invitation_token
 from app.services.audit import log_action
 
@@ -27,8 +28,26 @@ def list_mahlakas():
         Soldier.is_active == True,
         Soldier.user_id.is_(None),
     ).order_by(Soldier.last_name).all()
+    site_settings = SiteSettings.get()
     return render_template('mahlakas/list.html', mahlaka=mahlaka, users=users,
-                           available_soldiers=available_soldiers)
+                           available_soldiers=available_soldiers,
+                           site_settings=site_settings)
+
+
+@mahlakas_bp.route('/toggle-maintenance', methods=['POST'])
+def toggle_maintenance():
+    """Toggle site-wide maintenance mode. Only אודי סמואל can toggle."""
+    if current_user.display_name != 'אודי סמואל':
+        abort(403)
+    settings = SiteSettings.get()
+    settings.maintenance_mode = not settings.maintenance_mode
+    action = 'הפעלת מצב תחזוקה' if settings.maintenance_mode else 'ביטול מצב תחזוקה'
+    log_action('maintenance.toggle', 'site_settings', settings.id, action)
+    db.session.commit()
+    if settings.maintenance_mode:
+        return redirect(url_for('maintenance_page'))
+    flash(action, 'success')
+    return redirect(url_for('mahlakas.list_mahlakas'))
 
 
 
