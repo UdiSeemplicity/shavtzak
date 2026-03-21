@@ -63,8 +63,12 @@
 
 <!-- Soldier Rankings Table -->
 <h2>דירוג חיילים לפי שעות</h2>
-<div class="search-bar">
+<div class="search-bar" style="display:flex; align-items:center; gap:1rem; flex-wrap:wrap;">
     <input type="text" id="analytics-search" placeholder="חיפוש לפי שם..." oninput="filterAnalyticsTable(this.value)">
+    <label style="display:flex; align-items:center; gap:0.3rem; white-space:nowrap; cursor:pointer;">
+        <input type="checkbox" id="exclude-standby" onchange="toggleStandbyHours()">
+        <span>ללא כוננות</span>
+    </label>
 </div>
 
 <table class="data-table desktop-only" id="analytics-table">
@@ -171,6 +175,35 @@ function filterAnalyticsTable(query) {
     document.querySelectorAll('#analytics-mobile-cards .soldier-card').forEach(function(card) {
         var name = card.dataset.name.toLowerCase();
         card.style.display = name.includes(query) ? '' : 'none';
+    });
+}
+
+function toggleStandbyHours() {
+    var exclude = document.getElementById('exclude-standby').checked;
+    // Desktop table rows
+    document.querySelectorAll('#analytics-table tbody tr').forEach(function(row) {
+        var totalCell = row.cells[4];
+        var standbyCell = row.cells[7];
+        if (!totalCell.dataset.original) {
+            totalCell.dataset.original = parseFloat(totalCell.textContent);
+        }
+        var original = parseFloat(totalCell.dataset.original);
+        var standby = parseFloat(standbyCell.textContent) || 0;
+        var display = exclude ? (original - standby) : original;
+        totalCell.querySelector('strong').textContent = Math.round(display * 10) / 10;
+    });
+    // Mobile cards
+    document.querySelectorAll('#analytics-mobile-cards .soldier-card').forEach(function(card) {
+        var statEl = card.querySelector('.analytics-stat strong');
+        var breakdownEl = card.querySelector('.analytics-card-breakdown');
+        if (!statEl.dataset.original) {
+            statEl.dataset.original = parseFloat(statEl.textContent);
+        }
+        var original = parseFloat(statEl.dataset.original);
+        var match = breakdownEl.textContent.match(/כוננות\s+([\d.]+)/);
+        var standby = match ? parseFloat(match[1]) : 0;
+        var display = exclude ? (original - standby) : original;
+        statEl.textContent = Math.round(display * 10) / 10;
     });
 }
 </script>
